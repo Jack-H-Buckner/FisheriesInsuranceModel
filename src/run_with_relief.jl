@@ -2,12 +2,12 @@
 # state is (Ib, ID, IM) with 8 levels, and p gets the declaration and relief probabilities
 # pR from parameters/V2/disaster_relief.jl (p.Relief comes from the parameter file).
 # A disaster is always declared after a high mortality event, so there is no pD.
-# Usage: julia src/run_with_relief.jl <params> Nκ Nη Ns_grid Nb_grid NΔb_grid Nquad maxiter
+# Usage: julia src/run_with_relief.jl <params> Nκ Nη Ns_grid Nb_grid NΔb_grid Nquad maxiter <analysis>
 using Pkg 
 Pkg.activate(".")
 Pkg.instantiate()
 using Plots
-params, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter = ARGS
+params, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter, analysis = ARGS # analysis: file in parameters/V2/analyses/
 include("../src/model_with_relief.jl"); include("../src/plotting.jl")
 include("../parameters/V2/$params.jl"); include("../parameters/V2/insurer_capital_model.jl")
 include("../parameters/V2/disaster_relief.jl") # pR
@@ -83,9 +83,7 @@ function main(params,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad,maxiter)
     ####  Strike and index functions  #####
     #######################################
 
-    function strike(s,p)
-        return 0.5*(p.b_target + p.b_limit)
-    end
+    strike = make_strike(strike_type) # "fixed" or "variable", set in parameters/V2/universal_params.jl
 
     function index(s,X)
         return exp(s[1])+X[1] 
@@ -104,7 +102,7 @@ function main(params,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad,maxiter)
     ####  Plot solutions.         ####
     ##################################
     # start solvent, no disaster declared, typical mortality
-    x=simulation(prob,X,Xmc,250;with_policy = false, s0 = [encode_discrete(0,0,0),0.0,log(0.3),0.0])
+    x=simulation(prob,X,Xmc,250;strike = strike, with_policy = false, s0 = [encode_discrete(0,0,0),0.0,log(0.3),0.0])
     plt = plot_simulation(x,max_USD=6.0,max_Bt=1.5,T = 200)
     savefig(plt,"$outdir/simulation.png")
 

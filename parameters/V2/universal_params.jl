@@ -8,6 +8,10 @@ z = 0.75 # stock recruitment steepness
 σ_R = 0.75 # stock recruitment deviation SD
 b_target = 0.4 # target biomass
 b_limit = 0.2 # target biomass
+ξ = 0.75 # strike as a fraction of a reference biomass (0 < ξ < 1); see strike_type
+strike_type = "fixed" # "fixed": strike = ξ*b_target (0.75 gives the old 0.5*(b_limit+b_target)); "variable": strike = ξ*(current biomass)
+# NOTE: these are base values. Each analysis in parameters/V2/analyses/<name>.jl overrides what it needs
+# (included right after this file by the life-history files), and that file is the source of truth for a run.
 low_survival = 0.333 # fraction surviving high mortaltiy events 
 T = [0.975 0.5; 0.025 0.5]
 s̄ = -2.0 # borrowing budget_constraint
@@ -21,4 +25,10 @@ cv = 0.0 # variable insurance costs,
 κ_bankrupt_RA = 0.01 # consumption when bankrupt
 γ_RA = 1.001 # Risk aversion 
 γ_no_RA = 0.0 # Risk aversion
+# Values the life-history files use (default: the risk averse set). An analysis in parameters/V2/analyses/
+# switches to the no risk aversion set (risk aversion only through bankruptcy) with
+# y0 = y0_no_RA; κ_bankrupt = κ_bankrupt_no_RA; γ = γ_no_RA
+y0 = y0_RA
+κ_bankrupt = κ_bankrupt_RA
+γ = γ_RA
 η_max = 0.2 # upper bound of the insurance premium spending (η) grid, as a share of the budget; used by every run script

@@ -43,12 +43,21 @@ function coverage(η̄,η)
     η/max(η̄,nugget)
 end 
 
-# set strike on the slope of the HCR 
-# payout begin when the stoke is on the slope of the harvest 
-# control rule but before the fishery is fully closed. 
-function strike(s,p)
-    return 0.5*(p.b_limit+p.b_target)
-end 
+# Build the strike function used by a contract. There is deliberately no default
+# (global) strike: every run script must call `make_strike(strike_type)` and pass the result to
+# `init`, `simulation` and `plot_loading`, so a run can never silently use a different strike.
+# The strike is the fraction p.ξ of a reference biomass:
+#   "fixed"    -> ξ * b_target   (target biomass of the harvest control rule)
+#   "variable" -> ξ * b_t        (current biomass, s[1] is log biomass)
+# `strike_type` is set in parameters/V2/universal_params.jl. Any other value is an error.
+function make_strike(strike_type)
+    if strike_type == "fixed"
+        return (s,p) -> p.ξ*p.b_target
+    elseif strike_type == "variable"
+        return (s,p) -> p.ξ*exp(s[1])
+    end
+    error("strike_type must be \"fixed\" or \"variable\", got $(repr(strike_type))")
+end
 
 
 # Premium per unit of coverage (ϕ = 1) in a single state s = [log stock, Δ log stock, mortality state]:

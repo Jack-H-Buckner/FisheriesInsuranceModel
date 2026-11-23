@@ -4,7 +4,13 @@
 ###
 ### Usage:
 ###   julia src/run_scenario.jl <params> <insurance 0|1> <relief 0|1> \
-###         Nκ Nη Ns_grid Nb_grid NΔb_grid Nquad maxiter
+###         Nκ Nη Ns_grid Nb_grid NΔb_grid Nquad maxiter <analysis> [analysis args...]
+###
+###   analysis  -> name of a file in parameters/V2/analyses/ that overrides the
+###                universal parameters (strike_type, ξ, ...); see runs/*.sh
+###   analysis args -> optional, available to the analysis file as `analysis_args`
+###                (strings); if given they are appended to the output folder name
+###                as _q<arg>, e.g. the low -> high mortality probability
 ###
 ###   insurance = 0 -> premium spending is fixed at zero (η grid = [0.0])
 ###   relief    = 1 -> model_with_relief.jl (8 discrete states, p.Relief paid
@@ -13,13 +19,16 @@
 ### Everything else (state grids, κ grid, η upper bound, discount rate,
 ### insurer parameters, strike and index) is identical across scenarios so
 ### that value functions and policies are directly comparable.
-### Output: results/V2/scenarios/<params>_<ins|noins>_<rel|norel>/
+### The strike is set by `strike_type` ("fixed": ξ*b_target, "variable": ξ*current
+### biomass) and `ξ`, taken from the analysis file.
+### Output: results/V2/<analysis>/<params>_<ins|noins>_<rel|norel>[_q<arg>]/
 #####################################################################
 using Pkg
 Pkg.activate(joinpath(@__DIR__, ".."))
 Pkg.instantiate()
 using Plots
-params, insurance, relief_flag, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter = ARGS
+params, insurance, relief_flag, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter, analysis = ARGS[1:11]
+analysis_args = ARGS[12:end] # optional extra arguments read by the analysis file, e.g. a probability
 insurance = parse(Int, insurance) == 1
 with_relief = parse(Int, relief_flag) == 1
 
@@ -36,11 +45,14 @@ if with_relief
 end
 
 tag = "$(params)_$(insurance ? "ins" : "noins")_$(with_relief ? "rel" : "norel")"
-outdir = joinpath(@__DIR__, "..", "results", "V2", "scenarios", tag)
+if !isempty(analysis_args)
+    tag *= "_q" * join(analysis_args, "_") # keeps runs with different analysis arguments apart
+end
+outdir = joinpath(@__DIR__, "..", "results", "V2", analysis, tag)
 mkpath(outdir)
 
 function main(params, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter)
-    println("scenario $tag: insurance = $insurance, relief = $with_relief")
+    println("analysis $analysis, scenario $tag: insurance = $insurance, relief = $with_relief, strike_type = $strike_type, ξ = $(p.ξ)")
     ###################################
     ####  Define random variables #####
     ###################################
@@ -78,7 +90,7 @@ function main(params, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter)
     #######################################
     ####  Strike and index functions  #####
     #######################################
-    strike(s, p) = 0.5 * (p.b_target + p.b_limit)
+    strike = make_strike(strike_type) # "fixed" or "variable", set in parameters/V2/universal_params.jl
     index(s, X) = exp(s[1]) + X[1]
 
     ##################################
@@ -99,7 +111,7 @@ function main(params, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter)
     # start solvent, typical mortality (and no disaster declared with relief)
     s0 = with_relief ? [encode_discrete(0,0,0), 0.0, log(0.3), 0.0] :
                        [encode_discrete(0,0),   0.0, log(0.3), 0.0]
-    x = simulation(prob, X, Xmc, 250; with_policy = false, s0 = s0)
+    x = simulation(prob, X, Xmc, 250; strike = strike, with_policy = false, s0 = s0)
     savefig(plot_simulation(x, max_USD = 6.0, max_Bt = 1.5, T = 200), joinpath(outdir, "simulation.png"))
     savefig(plot_value_function(prob), joinpath(outdir, "value_function.png"))
     if insurance

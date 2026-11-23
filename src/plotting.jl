@@ -44,7 +44,7 @@ end
 
 # Simulate the solved model. Premiums along the path are computed directly from the full
 # insurer capital model (premium_per_coverage), using the quadrature random variables X.
-function simulation(prob,X,Xmc,T;with_policy = false, s0 = nothing)
+function simulation(prob,X,Xmc,T; strike, index = index, with_policy = false, s0 = nothing)
     p = prob.p
     # Run simulation 
     states,actions,rewards,vals,randos=simulate(prob,Xmc,T,with_policy=with_policy, s0 = s0)

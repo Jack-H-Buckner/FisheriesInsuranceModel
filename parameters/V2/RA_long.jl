@@ -9,6 +9,7 @@
 using ComponentArrays
 include("../../src/derived_parameters.jl")
 include("universal_params.jl")
+include("analyses/$(analysis).jl") # overrides of universal_params.jl; `analysis` must be set by the run script
 
 g = exp(-0.108) # somatic growth rate 
 m̄ = 0.11 # base line mortality rate  
@@ -27,6 +28,7 @@ p = ComponentArray(
         z = z, # stock recruitment steepness
         b_target = b_target, # target reference point 
         b_limit = b_limit, # limit reference point 
+        ξ = ξ, # strike as a fraction of the reference biomass
         f_target = f_target, # target fishign mortality rate
         T = T, # mortality rate transitions
         σ_R = σ_R, # variance of recruitment deviations
@@ -37,11 +39,11 @@ p = ComponentArray(
         ks = ks, # inflation adjusted savings rate
         kb = kb, # inflation adjusted borrowing rate
         δ = δ, # discount factor
-        y0 = y0_RA, # fixed cost / alterantive income 
+        y0 = y0, # fixed cost / alterantive income (universal_params.jl default, analyses may override)
         cf = cf, # fixed insuance costs
         cv = cv, # variable insurance costs,
-        κ_bankrupt = κ_bankrupt_RA, # consumption when bankrupt
-        γ = γ_RA # Risk aversion 
+        κ_bankrupt = κ_bankrupt, # consumption when bankrupt
+        γ = γ # Risk aversion
     )
 )
 

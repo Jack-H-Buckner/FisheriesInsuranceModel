@@ -2,13 +2,13 @@ using Pkg
 Pkg.activate(".")
 Pkg.instantiate()
 using Plots
-params, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter = ARGS
+params, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter, analysis = ARGS # analysis: file in parameters/V2/analyses/
 include("../src/model.jl"); include("../src/plotting.jl")
 include("../parameters/V2/$params.jl"); include("../parameters/V2/insurer_capital_model.jl")
 
 if !isdir("results/V2/$params")
-    mkpath("results/V2/$params")
-end 
+    mkpath("results/V2/$params") # note: not separated by analysis; use run_scenario.jl for that
+end
 
 function main(params,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad,maxiter)
     ###################################
@@ -71,9 +71,7 @@ function main(params,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad,maxiter)
     ####  Strike and index functions  #####
     #######################################
 
-    function strike(s,p)
-        return 0.5*(p.b_target + p.b_limit)
-    end
+    strike = make_strike(strike_type) # "fixed" or "variable", set in parameters/V2/universal_params.jl
 
     function index(s,X)
         return exp(s[1])+X[1] 
@@ -91,7 +89,7 @@ function main(params,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad,maxiter)
     ##################################
     ####  Plot solutions.         ####
     ##################################
-    x=simulation(prob,X,Xmc,250;with_policy = false, s0 = [encode_discrete(0,0),0.0,log(0.3),0.0])
+    x=simulation(prob,X,Xmc,250;strike = strike, with_policy = false, s0 = [encode_discrete(0,0),0.0,log(0.3),0.0])
     plt = plot_simulation(x,max_USD=6.0,max_Bt=1.5,T = 200)
     savefig(plt,"results/V2/$params/simulation.png")
 
