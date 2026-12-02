@@ -27,8 +27,8 @@ end
 # the paramter z describes the effect of reducing the stock on future recruitmnet. 
 # the paramter bt_τ is the stock biomass lagged by τ periods. b0 and r0 are the 
 # unfied biomass and recruitment and rt is the random effect on recruitment. 
-function beverton_holt(bt_τ,b0,r0,z,rt)
-    return 4*z*r0*bt_τ*exp(rt-0.5*p.σ_R^2)/((1-z)*b0+(5*z-1)*bt_τ)
+function beverton_holt(bt_τ,b0,r0,z,rt,σ_R)
+    return 4*z*r0*bt_τ*exp(rt-0.5*σ_R^2)/((1-z)*b0+(5*z-1)*bt_τ)
 end 
 
 # defines the natrual mortlatiy rate given a draw from a Markov chain 
@@ -58,7 +58,7 @@ function stock_step(s,X,p,effort_rule,mt,Mt)
     mt_1 = environment_mortaltiy(Mt_1,p.m̄,p.m̲)#,p.m̲)
     ft = effort_rule(bt,mt,p) # fishing mortlatiy 
     ft_1 = effort_rule(bt_1,mt_1,p) # lagged fishing mortlatiy     
-    FR = beverton_holt(bt_1,p.b0,p.r0,p.z,rt) # recruitmemt
+    FR = beverton_holt(bt_1,p.b0,p.r0,p.z,rt,p.σ_R) # recruitmemt
     bt1 = deriso_schnute(bt,bt_1,mt,mt_1,ft,ft_1,p.g,FR) # pop model 
     ht = baranov(bt,mt,ft)
     if bt1 < 0 

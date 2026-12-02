@@ -473,3 +473,132 @@ function value_diffs(params1, params2)
     
     return nothing
 end 
+
+
+function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;insurance=true,strike_type="variable",with_relief=false)
+
+    #println("analysis $analysis, scenario $tag: insurance = $insurance, relief = $with_relief, strike_type = $strike_type, ξ = $(p.ξ)")
+    ###################################
+    ####  Define random variables #####
+    ###################################
+    nq = parse(Int, Nquad)
+    X, Xmc = with_relief ? init_ranom_variables_relief(p; Nquad = nq) :
+                           init_ranom_variables(p; Nquad = nq)
+
+    ######################################
+    ####  Define state varible grids #####
+    ######################################
+    bmax = 0.5; bmin = -3.5; Nb_grid = parse(Int, Nb_grid)
+    Δbmax = 1.25; Δbmin = -1.0; NΔb_grid = parse(Int, NΔb_grid)
+    if occursin("short", params)
+        bmax = 1.0; bmin = -3.0
+        Δbmax = 2; Δbmin = -1.25
+    elseif occursin("long", params)
+        bmax = 0.0; bmin = -4.5
+        Δbmax = 0.75; Δbmin = -0.75
+    end
+    b_grid = bmin:((bmax-bmin)/(Nb_grid-1)):bmax
+    Δb_grid = Δbmin:((Δbmax-Δbmin)/(NΔb_grid-1)):Δbmax
+    smax = 2.5; smin = -4.0; Ns_grid = parse(Int, Ns_grid)
+    s_grid = smin:((smax-smin)/(Ns_grid-1)):smax
+    state_grid = [s_grid, b_grid, Δb_grid]
+
+    ###############################
+    ####  Define action grid  #####
+    ###############################
+    κmin = 0.01; κmax = 0.99; Nκ = parse(Int, Nκ)
+    κ_grid = κmin:((κmax-κmin)/(Nκ-1)):κmax
+    ηmin = 0.0; ηmax = η_max; Nη = parse(Int, Nη)
+    η_grid = insurance ? collect(ηmin:((ηmax-ηmin)/(Nη-1)):ηmax) : [0.0]
+    action_grid = [κ_grid, η_grid]
+
+    #######################################
+    ####  Strike and index functions  #####
+    #######################################
+    strike = make_strike(strike_type) # "fixed" or "variable", set in parameters/V2/universal_params.jl
+    index(s, X) = exp(s[1]) + X[1]
+
+    ##################################
+    ####  Set up dynamic program  ####
+    ##################################
+    δ = p.δ
+    prob, F_at, strike= init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000)
+    return prob, F_at, strike, Xmc
+end 
+
+
+function sim_step(s,p,rng)
+
+    # Unpack states 
+    disc,st,Xt,ΔXt = s 
+    budget_constraint = st - p.s̄
+    if p.y0 > 0.0
+        budget_constraint += p.y0
+    end
+
+    # Get mortaltiy from the discrete state
+    Ib,IM = decode_discrete(disc); Mt_1 = IM + 1.0
+    pop_state = [Xt,ΔXt,Mt_1]
+
+    # Calcaulte strike and premium costs once
+    η̄, El = premium_per_coverage(pop_state,DP.X,p,index,strike; Nmc = 50_000, seed = 1234)
+    zc = strike(pop_state,p)
+    Ft = F_at(η̄,zc)
+
+    # calculate optimal action 
+    _,u = ValueFunctionIterations.ENPV(s, DP.u(s,DP.p), DP.X, DP.R, Ft, DP.p, DP.δ, DP.V)
+
+    # unpack the actions and the random variable draws
+    κt,ηt=u 
+    if (κt <=0) | (ηt < 0) # Check consumption is positive
+        throw("consmption and premiums must be positive")
+    elseif (κt+ηt) > budget_constraint*(1 + 1e-10) # tolerance: u() and F() round the budget differently
+        throw("κt+ηt must be less than st")
+    end 
+    Xt = [p.μZ, p.μ_P, p.μ_Ce, p.σ_R*randn(rng), rand(rng)]
+    Zeps,pt,c_et,Rt,mrng = Xt
+
+
+    # calcualte premius and coverage 
+    ϕ = coverage(η̄,ηt)
+
+    # update population
+    s_next,ht,ft = update_stock(pop_state,[Rt,mrng],p)
+    yt = income(ht, ft, pt, c_et)
+    IM_next = round(Int,s_next[3]) - 1
+
+    # calcualte insurance 
+    wt = index_insurance(index(s_next,Xt),zc,ϕ)
+
+    # update savings
+    st1 = update_savings(st,κt, ηt, yt, wt, p.y0, p.ks, p.kb)
+
+    # if budget constaint is violated go bankrupt 
+    if bankrupt(st1,p.s̄,Ib+1.0)
+        return vcat([bankrupt_state,-6.0],s_next[1:2])
+    end 
+    st_1 = [encode_discrete(0,IM_next), log(st1-p.s̄), s_next[1], s_next[2]]
+    return st_1, ϕ, wt, yt
+end 
+
+
+
+function simulate_(s0,p;N=100,seed = 123)
+
+    # initialize the simulation
+    rng = Random.Xoshiro(seed)
+    st, ϕ, wt, yt = sim_step(s0,p,rng)
+
+    # accumulators
+    s_ = zeros(N); b_ = zeros(N)
+    ϕ_ = zeros(N); w_ = zeros(N)
+    y_ = zeros(N)
+
+    for t in 1:N
+        st, ϕ, wt, yt = sim_step(st,p,rng)
+        s_[t] = exp(st[2])+p.s̄ ; b_[t]=exp(st[3])
+        ϕ_[t] = ϕ; w_[t] = wt; y_[t] = yt
+    end 
+
+    return s_, b_, ϕ_, w_, y_ 
+end 

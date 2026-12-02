@@ -31,4 +31,4 @@ cv = 0.0 # variable insurance costs,
 y0 = y0_RA
 κ_bankrupt = κ_bankrupt_RA
 γ = γ_RA
-η_max = 0.2 # upper bound of the insurance premium spending (η) grid, as a share of the budget; used by every run script
+η_max = 0.1 # upper bound of the insurance premium spending (η) grid, as a share of the budget; used by every run script
