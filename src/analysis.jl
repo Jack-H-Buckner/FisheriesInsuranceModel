@@ -607,6 +607,7 @@ function sim_step(s,p,DP,F_at,index,strike,rng)
         return st_1, ϕ, wt, yt, κt, ηt, IM_next, ξ
     end
     st_1 = [encode_discrete(0,IM_next), log(st1-p.s̄), s_next[1], s_next[2]]
+    
     return st_1, ϕ, wt, yt, κt, ηt, IM_next, ξ
 end
 
@@ -631,4 +632,36 @@ function simulate_(s0,p,DP,F_at,index,strike;N=100,seed = 123)
     end 
 
     return s_, b_, ϕ_, w_, y_, κ_, η_, M_, ξ_
+end 
+
+
+
+function optimal_actions(s,p,DP,F_at,index,strike)
+
+    # Unpack states with the same helper the model uses, so the conventions match
+    _, _, _, pop_state = unpack_state(s,p) # st = savings level
+
+    # draw the random variables up front so the RNG stream does not depend on bankruptcy
+    Xi = [p.μZ, p.μ_P, p.μ_Ce, 0, 1]
+    _,pt,c_et,Rt,mrng = Xi
+
+    # Calculate strike and premium costs once
+    η̄, El = premium_per_coverage(pop_state,DP.X,p,index,strike; Nmc = 50_000, seed = 1234)
+    zc = strike(pop_state,p)
+    Ft = F_at(η̄,zc)
+
+    # calculate optimal action
+    _,u = ValueFunctionIterations.ENPV(s, DP.u(s,DP.p), DP.X, DP.R, Ft, DP.p, DP.δ, DP.V)
+
+    κt, ηt = u
+        # coverage
+    ϕt = coverage(η̄,ηt)
+
+    # update population
+    s_next,ht,ft = update_stock(pop_state,[Rt,mrng],p) # average recruitments and high mortaltiy 
+
+    # insurance payout
+    wt = index_insurance(index(s_next,Xi),zc,ϕt)
+
+    return κt, ηt, ϕt, wt
 end 

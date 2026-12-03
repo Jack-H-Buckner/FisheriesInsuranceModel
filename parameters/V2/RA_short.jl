@@ -42,7 +42,8 @@ p = ComponentArray(
         cf = cf, # fixed insuance costs
         cv = cv, # variable insurance costs,
         κ_bankrupt = κ_bankrupt, # consumption when bankrupt
-        γ = γ # Risk aversion
+        γ = γ, # Risk aversion
+        η_max = η_max
     )
 )
 
