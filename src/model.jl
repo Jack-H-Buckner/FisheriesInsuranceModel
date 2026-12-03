@@ -18,6 +18,15 @@ include("random_variables.jl")
 include("insurer_capital_model.jl")
 include("insurnace_contracts.jl")
 
+function unpack_state(s,p)
+    disc,st,Xt,ΔXt=s
+    bankruptcy,IM = decode_discrete(disc)
+    budget_constraint = exp(st)
+    savings = budget_constraint + p.s̄
+    pop_state = [Xt,ΔXt,IM+1]
+    return bankruptcy,budget_constraint,savings,pop_state
+end 
+
 # Simulate a trajectory from the biological model to help
 # deterine a good grid for a given parameter set.
 # p: paramters
@@ -109,14 +118,13 @@ function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars
     # Scale action grid so actions dd up to th budget constraint
     # and if bankrupts don't both searching over actions 
     function u(s,p) 
-        disc,st,bt,Δbt=s
-        Ib,IM = decode_discrete(disc)
+
+        bankruptcy,budget_constraint,_,_ = unpack_state(s,p)
         
-        budget_constraint = exp(st)
         if p.y0 > 0.0
             budget_constraint += p.y0
         end
-        if (Ib == 1) | (budget_constraint <= 0.0)
+        if (bankruptcy == 1) | (budget_constraint <= 0.0)
             return [0.0; 0.0;;]
         end
         return budget_constraint .* action_grid
@@ -127,31 +135,30 @@ function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars
     # (Ib, IM) as described above; the lagged mortality state is IM + 1.
     function F(s,u,X,p)
 
-        disc,st,Xt,ΔXt = s # Unpack states
-        Ib,IM = decode_discrete(disc)
-        st = exp(st)+p.s̄
+        bankruptcy,budget_constraint,st,pop_state=unpack_state(s,p)
         bankrupt_state = encode_discrete(1,0) # all bankrupt states are equivalent
-        if Ib == 1 # If bankrupt stay bankrupt skip remaining computations
+
+        if bankruptcy == 1 # If bankrupt stay bankrupt skip remaining computations
             return [bankrupt_state, 0.0, 0.0, 0.0]
         end
 
-        Mt_1 = IM + 1.0 # mortality state used by the population model (1 or 2)
 
-        # Unpack actions
-        budget_constraint = st - p.s̄
         if p.y0 > 0.0
             budget_constraint += p.y0
         end
+
         κt,ηt=u 
         if (κt <=0) | (ηt < 0) # Check consumption is positive
             throw("consmption and premiums must be positive")
         elseif (κt+ηt) > budget_constraint*(1 + 1e-10) # tolerance: u() and F() round the budget differently
             throw("κt+ηt must be less than st")
         end 
-        Zeps,pt,c_et,Rt,mrng =  X
+
+        # unpack population states and ramdm variable 
+        _,pt,c_et,_,_ =  X
+        Xt,ΔXt,Mt_1 = pop_state
 
         # calcualte premius and coverage 
-        pop_state = [Xt,ΔXt,Mt_1]
         zc = strike(pop_state,p)
         η̄ = η̄_interp(Xt,ΔXt,Mt_1)
         ϕ = coverage(η̄,ηt)
@@ -168,16 +175,16 @@ function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars
         st1 = update_savings(st,κt, ηt, yt, wt, p.y0, p.ks, p.kb)
 
         # if budget constaint is violated go bankrupt 
-        if bankrupt(st1,p.s̄,Ib+1.0)
-            return vcat([bankrupt_state,-6.0],s_next[1:2])
-        end 
+        if bankrupt(st1,p.s̄,bankruptcy+1.0)
+            return [bankrupt_state, -6.0, s_next[1], s_next[2]]
+        end
         return [encode_discrete(0,IM_next), log(st1-p.s̄), s_next[1], s_next[2]]
-    end 
+    end
 
     function R(s,u,X,p)
-        Ib,IM = decode_discrete(s[1]) # get bankruptcy
+        bankruptcy,_,_,_=unpack_state(s,p)
         κt=u[1] # get consumption
-        utility(κt,Ib+1.0,p.κ_bankrupt,p.γ)
+        utility(κt,bankruptcy+1.0,p.κ_bankrupt,p.γ)
     end 
 
     # one continuous grid set per discrete state; bankrupt states have dummy grids
@@ -216,14 +223,13 @@ function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_
     # Scale action grid so actions dd up to th budget constraint
     # and if bankrupts don't both searching over actions 
     function u(s,p) 
-        disc,st,bt,Δbt=s
-        Ib,IM = decode_discrete(disc)
+
+        bankruptcy,budget_constraint,savings,pop_state = unpack_state(s,p)
         
-        budget_constraint = exp(st)
-        if p.y0 > 0.0
-            budget_constraint += p.y0
-        end
-        if (Ib == 1) | (budget_constraint <= 0.0)
+        # if p.y0 > 0.0
+        #     budget_constraint += p.y0
+        # end
+        if (bankruptcy == 1) | (budget_constraint <= 0.0)
             return [0.0; 0.0;;]
         end
         return budget_constraint .* action_grid
@@ -234,32 +240,27 @@ function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_
     # (Ib, IM) as described above; the lagged mortality state is IM + 1.
     function F_core(s,u,Xi,p,η̄,zc)
 
-        disc,st,Xt,ΔXt = s # Unpack states
-        Ib,IM = decode_discrete(disc)
-        st = exp(st)+p.s̄
+
+        bankruptcy,budget_constraint,st,pop_state=unpack_state(s,p)
         bankrupt_state = encode_discrete(1,0) # all bankrupt states are equivalent
-        if Ib == 1 # If bankrupt stay bankrupt skip remaining computations
+
+        if bankruptcy == 1 # If bankrupt stay bankrupt skip remaining computations
             return [bankrupt_state, 0.0, 0.0, 0.0]
         end
 
-        Mt_1 = IM + 1.0 # mortality state used by the population model (1 or 2)
-
-        # Unpack actions
-        budget_constraint = st - p.s̄
-        if p.y0 > 0.0
-            budget_constraint += p.y0
-        end
-        κt,ηt=u 
+        # if p.y0 > 0.0
+        #     budget_constraint += p.y0
+        # end
+        κt,ηt=u
         if (κt <=0) | (ηt < 0) # Check consumption is positive
             throw("consmption and premiums must be positive")
         elseif (κt+ηt) > budget_constraint*(1 + 1e-10) # tolerance: u() and F() round the budget differently
             throw("κt+ηt must be less than st")
         end 
-        Zeps,pt,c_et,Rt,mrng =  Xi
 
-        # calcualte premius and coverage 
-        pop_state = [Xt,ΔXt,Mt_1]
-        
+        # unpack pop state and random variable
+        _,pt,c_et,_,_ =  Xi
+
         ϕ = coverage(η̄,ηt)
 
         # update population
@@ -274,26 +275,25 @@ function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_
         st1 = update_savings(st,κt, ηt, yt, wt, p.y0, p.ks, p.kb)
 
         # if budget constaint is violated go bankrupt 
-        if bankrupt(st1,p.s̄,Ib+1.0)
-            return vcat([bankrupt_state,-6.0],s_next[1:2])
-        end 
+        if bankrupt(st1,p.s̄,bankruptcy+1.0)
+            return [bankrupt_state, -6.0, s_next[1], s_next[2]]
+        end
         return [encode_discrete(0,IM_next), log(st1-p.s̄), s_next[1], s_next[2]]
-    end 
+    end
 
     F_at(η̄, zc) =(s,u,Xi,p) -> F_core(s,u,Xi,p,η̄,zc)
-    
+
     function F(s,u,Xi,p) 
-        disc,st,Xt,ΔXt = s # Unpack states
-        Ib,IM = decode_discrete(disc)
-        Mt_1 = IM + 1.0
-        pop_state = [Xt,ΔXt,Mt_1]
-        F_core(s,u,Xi,p,η̄_interp(s),strike(pop_state,p))
+        _,_,_,pop_state=unpack_state(s,p)
+        Xt,ΔXt,Mt_1 = pop_state
+        η̄ = η̄_interp(Xt,ΔXt,Mt_1)
+        F_core(s,u,Xi,p,η̄,strike(pop_state,p))
     end 
 
     function R(s,u,X,p)
-        Ib,IM = decode_discrete(s[1]) # get bankruptcy
+        bankruptcy,_,_,_=unpack_state(s,p)
         κt=u[1] # get consumption
-        utility(κt,Ib+1.0,p.κ_bankrupt,p.γ)
+        utility(κt,bankruptcy+1.0,p.κ_bankrupt,p.γ)
     end 
 
     

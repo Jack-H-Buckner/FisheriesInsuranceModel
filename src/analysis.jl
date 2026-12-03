@@ -475,6 +475,7 @@ function value_diffs(params1, params2)
 end 
 
 
+
 function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;insurance=true,strike_type="variable",with_relief=false)
 
     #println("analysis $analysis, scenario $tag: insurance = $insurance, relief = $with_relief, strike_type = $strike_type, ξ = $(p.ξ)")
@@ -508,7 +509,7 @@ function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;ins
     ###############################
     κmin = 0.01; κmax = 0.99; Nκ = parse(Int, Nκ)
     κ_grid = κmin:((κmax-κmin)/(Nκ-1)):κmax
-    ηmin = 0.0; ηmax = η_max; Nη = parse(Int, Nη)
+    ηmin = 0.0; ηmax = p.η_max; Nη = parse(Int, Nη)
     η_grid = insurance ? collect(ηmin:((ηmax-ηmin)/(Nη-1)):ηmax) : [0.0]
     action_grid = [κ_grid, η_grid]
 
@@ -523,43 +524,64 @@ function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;ins
     ##################################
     δ = p.δ
     prob, F_at, strike= init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000)
-    return prob, F_at, strike, Xmc
-end 
+    return prob, F_at, strike, Xmc, index
+end
 
 
-function sim_step(s,p,rng)
+# One step of a forward simulation under the optimal policy.
+#
+# s uses the same convention as the dynamic program:
+#   s = [disc, log(savings - s̄), log stock, Δ log stock]
+# so an initial state with savings - s̄ = 0.1 is [encode_discrete(0,0), log(0.1), ...].
+#
+# F_at, index and strike are passed in explicitly (F_at and strike from rebuild_model,
+# index from rebuild_model's fifth return value) instead of being read from globals.
+#
+# Always returns the same 8-tuple:
+#   (s_next, ϕ, w, y, κ, η, IM_next, ξ)
+# Once bankrupt, the stock keeps evolving, and the economic outputs are NaN (ϕ and w are 0).
+function sim_step(s,p,DP,F_at,index,strike,rng)
 
-    # Unpack states 
-    disc,st,Xt,ΔXt = s 
-    budget_constraint = st - p.s̄
-    if p.y0 > 0.0
+    # Unpack states with the same helper the model uses, so the conventions match
+    Ib, budget_constraint, st, pop_state = unpack_state(s,p) # st = savings level
+    if p.y0 > 0.0 # mirror u(s,p) in init_sim
         budget_constraint += p.y0
     end
 
-    # Get mortaltiy from the discrete state
-    Ib,IM = decode_discrete(disc); Mt_1 = IM + 1.0
-    pop_state = [Xt,ΔXt,Mt_1]
+    # draw the random variables up front so the RNG stream does not depend on bankruptcy
+    Xi = [p.μZ, p.μ_P, p.μ_Ce, p.σ_R*randn(rng), rand(rng)]
+    _,pt,c_et,Rt,mrng = Xi
 
-    # Calcaulte strike and premium costs once
+    # Already bankrupt: no decisions, only the stock evolves
+    if Ib == 1
+        s_next,_,_ = update_stock(pop_state,[Rt,mrng],p)
+        IM_next = round(Int,s_next[3]) - 1
+        st_1 = [encode_discrete(1,IM_next), s[2], s_next[1], s_next[2]]
+        return st_1, 0.0, 0.0, NaN, NaN, NaN, IM_next, NaN
+    end
+
+    if budget_constraint <= 0.0
+        error("sim_step: non-positive budget ($budget_constraint) in a non-bankrupt state s = $s")
+    end
+
+    # Calculate strike and premium costs once
     η̄, El = premium_per_coverage(pop_state,DP.X,p,index,strike; Nmc = 50_000, seed = 1234)
     zc = strike(pop_state,p)
     Ft = F_at(η̄,zc)
 
-    # calculate optimal action 
+    # calculate optimal action
     _,u = ValueFunctionIterations.ENPV(s, DP.u(s,DP.p), DP.X, DP.R, Ft, DP.p, DP.δ, DP.V)
 
-    # unpack the actions and the random variable draws
-    κt,ηt=u 
-    if (κt <=0) | (ηt < 0) # Check consumption is positive
-        throw("consmption and premiums must be positive")
-    elseif (κt+ηt) > budget_constraint*(1 + 1e-10) # tolerance: u() and F() round the budget differently
-        throw("κt+ηt must be less than st")
-    end 
-    Xt = [p.μZ, p.μ_P, p.μ_Ce, p.σ_R*randn(rng), rand(rng)]
-    Zeps,pt,c_et,Rt,mrng = Xt
+    # unpack the actions and check them against the budget
+    κt,ηt = u
+    ξ = savings(st,κt,ηt) # savings left after consumption and premiums
+    if (κt <= 0) | (ηt < 0)
+        error("sim_step: consumption must be positive and premiums non-negative (κ = $κt, η = $ηt, s = $s)")
+    elseif (κt+ηt) > budget_constraint*(1 + 1e-8) # tolerance: u() and F() round the budget differently
+        error("sim_step: κ+η = $(κt+ηt) exceeds the budget $budget_constraint by $(κt+ηt-budget_constraint) (s = $s)")
+    end
 
-
-    # calcualte premius and coverage 
+    # coverage
     ϕ = coverage(η̄,ηt)
 
     # update population
@@ -567,38 +589,46 @@ function sim_step(s,p,rng)
     yt = income(ht, ft, pt, c_et)
     IM_next = round(Int,s_next[3]) - 1
 
-    # calcualte insurance 
-    wt = index_insurance(index(s_next,Xt),zc,ϕ)
+    # insurance payout
+    wt = index_insurance(index(s_next,Xi),zc,ϕ)
 
     # update savings
     st1 = update_savings(st,κt, ηt, yt, wt, p.y0, p.ks, p.kb)
+    if st1 < p.s̄
+        print(st1, " ")
+        print(st, " ", κt, " ", ηt, " ",yt, " ", p.y0)
+    end
+    
 
-    # if budget constaint is violated go bankrupt 
+    # if the budget constraint is violated, go bankrupt
+    # (the mortality state is kept so the stock can keep evolving in the simulation)
     if bankrupt(st1,p.s̄,Ib+1.0)
-        return vcat([bankrupt_state,-6.0],s_next[1:2])
-    end 
+        st_1 = [encode_discrete(1,IM_next), -6.0, s_next[1], s_next[2]]
+        return st_1, ϕ, wt, yt, κt, ηt, IM_next, ξ
+    end
     st_1 = [encode_discrete(0,IM_next), log(st1-p.s̄), s_next[1], s_next[2]]
-    return st_1, ϕ, wt, yt
-end 
+    return st_1, ϕ, wt, yt, κt, ηt, IM_next, ξ
+end
 
 
 
-function simulate_(s0,p;N=100,seed = 123)
+function simulate_(s0,p,DP,F_at,index,strike;N=100,seed = 123)
 
     # initialize the simulation
     rng = Random.Xoshiro(seed)
-    st, ϕ, wt, yt = sim_step(s0,p,rng)
+    st = s0
 
-    # accumulators
-    s_ = zeros(N); b_ = zeros(N)
-    ϕ_ = zeros(N); w_ = zeros(N)
-    y_ = zeros(N)
+    # accumulators (entry t holds the outcome of the step from period t-1 to t)
+    s_ = zeros(N); b_ = zeros(N); ϕ_ = zeros(N); 
+    w_ = zeros(N); y_ = zeros(N); κ_ = zeros(N)
+    η_ = zeros(N); M_ = zeros(N); ξ_ = zeros(N)
 
     for t in 1:N
-        st, ϕ, wt, yt = sim_step(st,p,rng)
-        s_[t] = exp(st[2])+p.s̄ ; b_[t]=exp(st[3])
-        ϕ_[t] = ϕ; w_[t] = wt; y_[t] = yt
+        st, ϕ, wt, yt, κt, ηt, Mt, ξt = sim_step(st,p,DP,F_at,index,strike,rng)
+        s_[t]=exp(st[2])+p.s̄ ; b_[t]=exp(st[3])
+        ϕ_[t]=ϕ; w_[t]=wt; y_[t]=yt;
+        κ_[t]=κt; η_[t]=ηt; M_[t]=Mt; ξ_[t] = ξt
     end 
 
-    return s_, b_, ϕ_, w_, y_ 
+    return s_, b_, ϕ_, w_, y_, κ_, η_, M_, ξ_
 end 
