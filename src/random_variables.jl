@@ -12,11 +12,15 @@ using ValueFunctionIterations
 
 # Returns a random variable object with the firts three rows have the values of the
 # basis risk added to the index, prices for catch, and cost of effort.  The next two rows have
-# the recruitment deviations and the mortlatiy rates. 
-function init_ranom_variables(p;Nquad = 10)
+# the recruitment deviations and the mortlatiy rates.
+# `T` is the Markov chain whose uniform-draw nodes fill row 5: the 2x2 mortality
+# chain p.T by default; the index model passes the joint (mortality, payout) chain
+# p.T_joint, whose cut points include those of p.T, so the same nodes give exact
+# expectations over both the payout and the mortality state.
+function init_ranom_variables(p;Nquad = 10, T = p.T)
     # recruitment deviation are normal random variables
     X1 = GaussHermiteRandomVariable(Nquad,[0.0],[p.σ_R^2;;])
-    X2 = MarkovChain(p.T) # mortlatiy rates and the index
+    X2 = MarkovChain(T) # mortlatiy rates and the index
     X3 = RandomVariable([p.μZ; p.μ_P; p.μ_Ce;;], [1.0,1.0,1.0]) # basis risk, prices and costs are fixed at their means
     Xmat = product(product(X3,X1),X2)
 

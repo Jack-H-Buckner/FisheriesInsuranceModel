@@ -93,39 +93,8 @@ update_stock_control_rule(s,X,p) = update_stock(s,X,p; effort_rule = control_rul
 update_stock_control_rule(s,X,p,I) = update_stock(s,X,p,I; effort_rule = control_rule_effort)
 
 
-"""
-    simulate_trajectory(p, T; seed = nothing) -> (states, m, f, h, y)
-
-Simulate `T` years of the stock under the parameter set `p`, starting from the
-target biomass, with fishing mortality set by `profit_max_effort`. Mirrors the
-`simulate_trajectory(p, X, T)` methods in model.jl but draws its own random numbers
-(a recruitment shock `ε_R ~ Normal(0, p.σ_R)` and a uniform draw for the mortality
-Markov chain), so it needs no random variable object and can be used from files
-that are loaded before model.jl, e.g. for calibrating parameters.
-
-`seed` fixes the random numbers (common random numbers across calls and across
-values of the parameters being tuned); `nothing` uses the global RNG.
-
-# Returns
-- `states`: 3 x (T+1) matrix of (log stock, change in log stock, mortality state)
-- `m`, `f`, `h`, `y`: natural mortality, fishing mortality, harvest and fishing income
-  (price x harvest - cost x effort), for years 1..T, evaluated at the new stock.
-"""
-function simulate_trajectory(p,T::Int; seed = nothing)
-    rng = seed === nothing ? Random.default_rng() : Random.Xoshiro(seed)
-    states = zeros(3,T+1)
-    states[:,1] = [log(p.b_target),0.0,1.0]
-    y = zeros(T); h = zeros(T); f = zeros(T); m = zeros(T)
-    for t in 1:T
-        X = [p.σ_R*randn(rng), rand(rng)]
-        states[:,t+1] = update_stock(states[:,t],X,p)[1]
-        m[t] = environment_mortaltiy(states[3,t+1],p.m̄,p.m̲)
-        f[t] = profit_max_effort(exp(states[1,t+1]),m[t],p)
-        h[t] = baranov(exp(states[1,t+1]),m[t],f[t])
-        y[t] = income(h[t], f[t], p.μ_P, p.μ_Ce)
-    end 
-    return states, m, f, h, y
-end
+# every method of `simulate_trajectory` (stock-only simulations) is in simulate_trajectory.jl
+include("simulate_trajectory.jl")
 
 """
     mean_income(p; T = 2000, burnin = 50, seed = 1) -> Float64

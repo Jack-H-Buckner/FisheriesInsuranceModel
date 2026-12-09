@@ -325,30 +325,112 @@ function insurer_samples(s0, strike_, pars, n, Q_base, CV; Nmc = 20_000, seed = 
 end
 
 """
+    insurer_samples_index(Mt_1, pars, n, Q_base, CV; Nmc = 20_000, seed = 1) -> (L0, x)
+
+Index-contract version of `insurer_samples`: common-random-number Monte Carlo
+samples of the base portfolio loss `L0` and the per-unit payout `x` of the index
+line, normalised so `E[x] = 1`.
+
+The index contract pays 1 when next period's joint (mortality, payout) draw lands
+in a payout state, and 0 otherwise, so from carried mortality state `Mt_1`
+(1 = typical, 2 = high) the payout is Bernoulli with probability `El(Mt_1, pars)`
+(defined with the index contract, index_contracts.jl, which must be loaded first).
+
+The payout is sampled as `u < El(Mt_1, pars)` with `u` uniform, rather than by
+running `u` through `draw_joint`. Both have exactly the payout probability `El`, and
+the payout is independent of `L0` either way, so they sample the same joint
+distribution of `(L0, x)`, which is all the capital cost depends on. (The link
+between payout and mortality, i.e. basis risk, matters to the fisher, not here: the
+insurer has no other exposure to the stock.) The difference is which samples pay:
+- here the paying draws are always `u < El`, so contracts or states with the same
+  payout probability get identical samples, and so an identical capital cost
+  (e.g. the whole iso_premium arm, and M = 1 vs M = 2); different probabilities
+  get nested sets, so `c_k` moves smoothly with the probability;
+- via `draw_joint` the paying draws sit in slices of [0, 1] placed by the other
+  entries of the transition column, so equal probabilities got different samples
+  and Monte Carlo noise in `c_k` showed up as price differences between designs.
+This makes comparisons free of that noise; it does not make the level of `c_k`
+more accurate (raise `Nmc` for that).
+Revisit this if the index payout should ever be correlated with the insurer's other
+lines.
+
+The stock dynamics do not enter, so there is no recruitment draw `z`. The rng is
+seeded and consumed in the same order as `insurer_samples` (`L0`, then the payout
+draws), so `L0` is identical across states and between the two contracts.
+
+Returns `x = 0` everywhere if no sample pays out (expected payout ≈ 0), instead of
+dividing by zero.
+"""
+function insurer_samples_index(Mt_1, pars, n, Q_base, CV; Nmc = 20_000, seed = 1)
+    rng = Random.Xoshiro(seed)
+    L0  = sample_L0(rng, Nmc, n, Q_base, CV)
+    u   = rand(rng, Nmc)
+
+    x_raw = Float64.(u .< El(Mt_1, pars)) # payout 1 with probability El, see docstring
+    m     = mean(x_raw)
+    x     = m > 0 ? x_raw ./ m : zeros(Nmc) # normalise so E[x] = 1, i.e. E[Q x] = Q
+    return L0, x
+end
+
+"""
+    capital_costs_from_samples(L0, x, K, α, τ; context = ()) -> Float64
+
+Marginal capital cost `R'(Q*)` at the competitive equilibrium exposure `Q*`, given
+Monte Carlo samples of the base portfolio loss `L0` and the per-unit payout `x` of
+the fisheries line (from `insurer_samples` or `insurer_samples_index`).
+
+If no equilibrium exists (`equilibrium_Q` finds no `Q ≤ Q_max` where rents cover
+`K`), this warns and returns `0.0`, i.e. no capital loading. Any other error (a bad
+argument, a typo in `R`/`dR`, a `DimensionMismatch`) is rethrown, so it cannot
+silently become a fair premium. `context` is a NamedTuple included in the warning
+to identify the state, e.g. `(s0 = s0,)` or `(Mt_1 = Mt_1,)`.
+"""
+function capital_costs_from_samples(L0, x, K, α, τ; context = ())
+    Rq  = q -> R(q, L0, x, α, τ)
+    dRq = q -> dR(q, L0, x, α, τ)
+    Q_star = try
+        equilibrium_Q(K, Rq, dRq)
+    catch e
+        # equilibrium_Q signals "no equilibrium" with error(...) -> ErrorException;
+        # everything else is a real bug and must surface
+        e isa ErrorException || rethrow()
+        @warn "no capital-cost equilibrium; using c_k = 0" context... message = e.msg
+        return 0.0
+    end
+    return float(dRq(Q_star))
+end
+
+"""
     capital_costs(s0, strike_, pars, K, n, Q_base, CV, α, τ; Nmc = 20_000, seed = 1) -> Float64
 
-Marginal capital cost `R'(Q*)` at the competitive equilibrium exposure `Q*`, for
-a fisheries index line written from initial stock state `s0`. Returns `0` if no
-equilibrium is found.
+Parametric contract: marginal capital cost `R'(Q*)` for a fisheries line paying
+`max(strike_ - b, 0)`, written from initial stock state `s0`. Returns `0.0` (with a
+warning) if no equilibrium is found; see `capital_costs_from_samples`.
 
 The same random numbers (seeded by `seed`) drive the base portfolio `L0` and the
 stock draws `(z, u)` on every call, so results for different `s0` are comparable
-without Monte Carlo noise between them. 
+without Monte Carlo noise between them.
 """
 function capital_costs(s0, strike_, pars, K, n, Q_base, CV, α, τ; Nmc = 20_000, seed = 1)
-
-    # α = 0.99      # SST Expected Shortfall level
-    # τ = 0.06      # cost of capital
-
-    # common random numbers: identical for every s0
     L0, x = insurer_samples(s0, strike_, pars, n, Q_base, CV; Nmc = Nmc, seed = seed)
-
-    Rq = q -> R(q, L0, x, α, τ) 
-    dRq = q -> dR(q, L0, x,α, τ) 
-    try 
-        Q_star = equilibrium_Q(K, Rq, dRq)
-        return dRq(Q_star)
-    catch 
-        return 0
-    end 
+    return capital_costs_from_samples(L0, x, K, α, τ; context = (s0 = s0, strike = strike_))
 end
+
+"""
+    capital_costs(Mt_1, pars, K, n, Q_base, CV, α, τ; Nmc = 20_000, seed = 1) -> Float64
+
+Index contract: marginal capital cost `R'(Q*)` for a line paying 1 when next
+period's joint (mortality, payout) draw from carried mortality state `Mt_1` lands
+in a payout state. Selected over the parametric method by argument count (8 here,
+9 there). Returns `0.0` (with a warning) if no equilibrium is found; see
+`capital_costs_from_samples`.
+"""
+function capital_costs(Mt_1, pars, K, n, Q_base, CV, α, τ; Nmc = 20_000, seed = 1)
+    L0, x = insurer_samples_index(Mt_1, pars, n, Q_base, CV; Nmc = Nmc, seed = seed)
+    return capital_costs_from_samples(L0, x, K, α, τ; context = (Mt_1 = Mt_1,))
+end
+
+
+
+
+

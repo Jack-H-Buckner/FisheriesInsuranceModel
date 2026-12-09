@@ -190,3 +190,4 @@ function print_index_diagnostics(T; io = stdout)
     end
     return nothing
 end
+

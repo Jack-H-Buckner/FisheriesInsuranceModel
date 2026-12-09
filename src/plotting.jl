@@ -81,6 +81,53 @@ function simulation(prob,X,Xmc,T; strike, index = index, with_policy = false, s0
     return (Ibt = Ibt, st=st, bt=bt, bt1=bt1, κt=κt, ηt=ηt, η̄t=η̄t, Zt=Zt, Zct=Zct, wt=wt, ft=ft, mt=mt, ht=ht, pt=pt, c_et=c_et, yt=yt)
 end
 
+# Index-contract version of `simulation` (model_index.jl). `η̄` is the premium
+# function returned by the index model's init, η̄(log stock, Δ log stock, mortality
+# state). The payout in year t comes from the same joint (mortality, payout) draw
+# the model's F made: the start-of-year mortality state and the uniform draw in
+# row 5 of the random variables. Returns the same fields as `simulation`, so
+# `plot_simulation` works unchanged; Zt is the payout flag (1 = payout state) and
+# Zct is NaN (the index contract has no strike).
+function simulation_index(prob,η̄,Xmc,T; with_policy = false, s0 = nothing)
+    p = prob.p
+    states,actions,rewards,vals,randos=simulate(prob,Xmc,T,with_policy=with_policy, s0 = s0)
+    nT = size(states)[2]-1 # number of transitions
+
+    decoded = [decode_discrete(d) for d in states[1,:]]
+    pop = vcat(states[3:4,:], [last(d) + 1.0 for d in decoded]')
+    Ibt = [first(d) + 1.0 for d in decoded]
+    solvent = [first(d) == 0 for d in decoded]
+
+    st = exp.(states[2,1:(end-1)]).+p.s̄
+    bt = exp.(states[3,1:(end-1)])
+    bt1 = exp.(states[3,2:end]) # leading Stock
+    κt = actions[1,:] # consumption
+    ηt = actions[2,:] # premium spending
+    η̄t = [η̄(pop[1,t], pop[2,t], pop[3,t]) for t in 1:nT] # premium per unit of coverage
+
+    # the joint draw of each year, from the start-of-year mortality state
+    jt = [draw_joint(pop[3,t], p, randos[5,t]) for t in 1:nT]
+    # it must reproduce the mortality state F moved to (checked while solvent; a
+    # bankrupt state no longer carries the mortality state)
+    for t in 1:nT
+        if solvent[t] && solvent[t+1] && joint_mortality(jt[t]) != pop[3,t+1]
+            error("simulation_index: joint draw and simulated mortality disagree at t = $t")
+        end
+    end
+    Zt = [joint_payout(j) ? 1.0 : 0.0 for j in jt] # payout flag
+    Zct = fill(NaN, nT)                            # no strike
+    wt = [solvent[t] ? Zt[t]*coverage(η̄t[t],ηt[t]) : 0.0 for t in 1:nT] # claims
+
+    mt = broadcast(t -> environment_mortaltiy(pop[3,t],p.m̄,p.m̲),2:size(states)[2])
+    ft = broadcast(t -> profit_max_effort(bt[t],mt[t],p),1:nT)
+    ht = broadcast(t -> baranov(bt[t],mt[t],ft[t]), 1:nT)
+    pt = broadcast(t -> randos[2,t], 1:nT)
+    c_et = broadcast(t -> randos[3,t], 1:nT)
+    yt = broadcast(t -> income(ht[t], ft[t], pt[t], c_et[t]),1:nT)
+
+    return (Ibt = Ibt, st=st, bt=bt, bt1=bt1, κt=κt, ηt=ηt, η̄t=η̄t, Zt=Zt, Zct=Zct, wt=wt, ft=ft, mt=mt, ht=ht, pt=pt, c_et=c_et, yt=yt)
+end
+
 function mask_to_vspans(x::AbstractVector, mask::AbstractVector{<:Integer})
     @assert length(x) == length(mask) "x and mask must be the same length"
     spans = []

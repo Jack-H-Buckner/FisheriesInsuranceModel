@@ -18,73 +18,15 @@ include("random_variables.jl")
 include("insurer_capital_model.jl")
 include("insurnace_contracts.jl")
 
-function unpack_state(s,p)
-    disc,st,Xt,ΔXt=s
-    bankruptcy,IM = decode_discrete(disc)
-    budget_constraint = exp(st)
-    savings = budget_constraint + p.s̄
-    pop_state = [Xt,ΔXt,IM+1]
-    return bankruptcy,budget_constraint,savings,pop_state
-end 
+# discrete state = (bankrupt, mortality); encode_discrete, decode_discrete and
+# unpack_state are defined in state_encoding.jl
+const DISCRETE_FLAGS = (:Ib, :IM)
+include("state_encoding.jl")
 
-# Simulate a trajectory from the biological model to help
-# deterine a good grid for a given parameter set.
-# p: paramters
-# X: random variables
-# T: length of trajectory
-function simulate_trajectory(p,X::ValueFunctionIterations.RandomVariableFunction,T::Int)
-    states = zeros(3,T+1)
-    states[:,1] = [log(p.b_target),0.0,1.0]
-    y = zeros(T); h = zeros(T); f = zeros(T); m = zeros(T)
-    for t in 1:T
-        Xt = X(vcat([1.0,1.0],states[1:2,t]),p)
-        ind = sample(1:length(Xt.weights),Weights(Xt.weights))
-        states[:,t+1] = update_stock(states[:,t],Xt.nodes[4:5,ind],p)[1]
-        m[t] = environment_mortaltiy(states[3,t+1],p.m̄,p.m̲)
-        f[t] = profit_max_effort(exp(states[1,t+1]),m[t],p)
-        h[t] = baranov(exp(states[1,t+1]),m[t],f[t])
-        y[t] = income(h[t], f[t], p.μ_P, p.μ_Ce)
-    end 
-    return states, m, f, h, y
-end 
+# simulate_trajectory (stock-only simulations) is in simulate_trajectory.jl,
+# loaded by population_model.jl
 
 
-function simulate_trajectory(p,X::ValueFunctionIterations.MCRandomVariable,T::Int)
-    states = zeros(3,T+1)
-    states[:,1] = [log(p.b_target),0.0,1.0]
-    y = zeros(T); h = zeros(T); f = zeros(T); m = zeros(T)
-    for t in 1:T
-        X()
-        ind = sample(1:length(X.weights),Weights(X.weights))
-        states[:,t+1] = update_stock(states[:,t],X.nodes[4:5,ind],p)[1]
-        m[t] = environment_mortaltiy(states[3,t+1],p.m̄,p.m̲)
-        f[t] = profit_max_effort(exp(states[1,t+1]),m[t],p)
-        h[t] = baranov(exp(states[1,t+1]),m[t],f[t])
-        y[t] = income(h[t], f[t], p.μ_P, p.μ_Ce)
-    end 
-    return states, m, f, h, y
-end 
-
-function simulate_trajectory(p,X,T)
-    states = zeros(3,T+2)
-    states[:,1] = [p.b_target,p.b_target,1.0]
-    for t in 1:(T+1)
-        states[:,t+1] = update_stock(states[:,t],X[1:2],p)[1]
-    end 
-    return states
-end 
-
-
-# The discrete state is a single index 1..4 that encodes two binary indicators:
-#   Ib: 0 = not bankrupt,     1 = bankrupt
-#   IM: 0 = typical mortality, 1 = high mortality event (lagged mortality state = IM + 1)
-# index = 1 + Ib + 2*IM, so 1 = (0,0), 2 = (1,0), 3 = (0,1), 4 = (1,1).
-# Bankrupt states have an even index.
-encode_discrete(Ib,IM) = 1 + Int(Ib) + 2*Int(IM)
-function decode_discrete(disc)
-    d = round(Int,disc) - 1
-    return d % 2, d ÷ 2      # Ib, IM
-end
 
 # `insurer` holds the insurer capital-model parameters (K, n, Q_base, CV, α, τ, c_v),
 # see parameters/insurer_capital_model.jl. They are appended to `p`, so `prob.p`
@@ -119,11 +61,7 @@ function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars
     # and if bankrupts don't both searching over actions 
     function u(s,p) 
 
-        bankruptcy,budget_constraint,_,_ = unpack_state(s,p)
-        
-        if p.y0 > 0.0
-            budget_constraint += p.y0
-        end
+        bankruptcy,budget_constraint,_,_ = unpack_state(s,p) # budget includes positive y0
         if (bankruptcy == 1) | (budget_constraint <= 0.0)
             return [0.0; 0.0;;]
         end
@@ -142,12 +80,7 @@ function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars
             return [bankrupt_state, 0.0, 0.0, 0.0]
         end
 
-
-        if p.y0 > 0.0
-            budget_constraint += p.y0
-        end
-
-        κt,ηt=u 
+        κt,ηt=u
         if (κt <=0) | (ηt < 0) # Check consumption is positive
             throw("consmption and premiums must be positive")
         elseif (κt+ηt) > budget_constraint*(1 + 1e-10) # tolerance: u() and F() round the budget differently
@@ -188,8 +121,8 @@ function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars
     end 
 
     # one continuous grid set per discrete state; bankrupt states have dummy grids
-    grids = [decode_discrete(d)[1] == 1 ? [0:1,0:1,0:1] : [s_grid, b_grid, Δb_grid] for d in 1:4]
-    V = ValueFunction(4, grids)
+    grids = [decode_discrete(d)[1] == 1 ? [0:1,0:1,0:1] : [s_grid, b_grid, Δb_grid] for d in 1:N_DISCRETE_STATES]
+    V = ValueFunction(N_DISCRETE_STATES, grids)
     prob = DynamicProgram(V, R, F, p, u,  X, δ; solve = false)
 
     return prob, η̄_interp
@@ -224,11 +157,7 @@ function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_
     # and if bankrupts don't both searching over actions 
     function u(s,p) 
 
-        bankruptcy,budget_constraint,savings,pop_state = unpack_state(s,p)
-        
-        # if p.y0 > 0.0
-        #     budget_constraint += p.y0
-        # end
+        bankruptcy,budget_constraint,_,_ = unpack_state(s,p) # budget includes positive y0, as in init
         if (bankruptcy == 1) | (budget_constraint <= 0.0)
             return [0.0; 0.0;;]
         end
@@ -248,9 +177,6 @@ function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_
             return [bankrupt_state, 0.0, 0.0, 0.0]
         end
 
-        # if p.y0 > 0.0
-        #     budget_constraint += p.y0
-        # end
         κt,ηt=u
         if (κt <=0) | (ηt < 0) # Check consumption is positive
             throw("consmption and premiums must be positive")
@@ -298,8 +224,8 @@ function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_
 
     
     # one continuous grid set per discrete state; bankrupt states have dummy grids
-    grids = [decode_discrete(d)[1] == 1 ? [0:1,0:1,0:1] : [s_grid, b_grid, Δb_grid] for d in 1:4]
-    V = ValueFunction(4, grids)
+    grids = [decode_discrete(d)[1] == 1 ? [0:1,0:1,0:1] : [s_grid, b_grid, Δb_grid] for d in 1:N_DISCRETE_STATES]
+    V = ValueFunction(N_DISCRETE_STATES, grids)
     prob = DynamicProgram(V, R, F, p, u,  X, δ; solve = false)
 
     return prob, F_at, strike

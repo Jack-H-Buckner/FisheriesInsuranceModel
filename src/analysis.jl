@@ -1,7 +1,15 @@
 using Pkg, Random
 using Plots, DataFrames, CSV
-include("../src/model.jl"); include("../src/plotting.jl")
-include("../src/insurnace_contracts.jl")
+# Load the parametric model only if no model is loaded yet. A caller working with
+# another model (model_index.jl, model_with_relief.jl) includes it first; including
+# model.jl after it would silently replace its init / init_sim with the parametric
+# ones. Every model file defines DISCRETE_FLAGS (state_encoding.jl).
+if !@isdefined(DISCRETE_FLAGS)
+    include("../src/model.jl")
+    include("../src/insurnace_contracts.jl")
+end
+@isdefined(plot_simulation) || include("../src/plotting.jl")
+include("../src/scenario_setup.jl") # state_grids, action_grids
 
 """
     markov_state_mask(nodes, s, T; state)
@@ -476,42 +484,45 @@ end
 
 
 
-function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;insurance=true,strike_type="variable",with_relief=false)
+"""
+    rebuild_model(params, p, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;
+                  insurance = true, strike_type = "variable", with_relief = false,
+                  contract = :parametric)
 
-    #println("analysis $analysis, scenario $tag: insurance = $insurance, relief = $with_relief, strike_type = $strike_type, ξ = $(p.ξ)")
+Rebuild the dynamic program of a run_scenario.jl solve (same grids, from
+scenario_setup.jl) so a saved solution can be loaded into it and simulated.
+
+- `contract = :parametric` (model.jl / model_with_relief.jl loaded) returns
+  `(prob, F_at, strike, Xmc, index)`, as before.
+- `contract = :index` (model_index.jl loaded; `p` must carry `T_joint`, i.e.
+  `p = set_index_T(p; pr, re)`) returns `(prob, contract, Xmc)`, where `contract`
+  is the object `simulate_`, `sim_step` and `optimal_actions` take (see
+  `index_contract`).
+"""
+function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;insurance=true,strike_type="variable",with_relief=false,contract=:parametric)
+    contract in (:parametric, :index) || error("contract must be :parametric or :index, got $contract")
+    contract == :index && with_relief && error("relief is not available with the index contract")
+
     ###################################
     ####  Define random variables #####
     ###################################
+    # the index model's nodes come from the joint chain, so they resolve the payout
     nq = parse(Int, Nquad)
-    X, Xmc = with_relief ? init_ranom_variables_relief(p; Nquad = nq) :
-                           init_ranom_variables(p; Nquad = nq)
+    X, Xmc = contract == :index ? init_ranom_variables(p; Nquad = nq, T = p.T_joint) :
+             with_relief        ? init_ranom_variables_relief(p; Nquad = nq) :
+                                  init_ranom_variables(p; Nquad = nq)
 
-    ######################################
-    ####  Define state varible grids #####
-    ######################################
-    bmax = 0.5; bmin = -3.5; Nb_grid = parse(Int, Nb_grid)
-    Δbmax = 1.25; Δbmin = -1.0; NΔb_grid = parse(Int, NΔb_grid)
-    if occursin("short", params)
-        bmax = 1.0; bmin = -3.0
-        Δbmax = 2; Δbmin = -1.25
-    elseif occursin("long", params)
-        bmax = 0.0; bmin = -4.5
-        Δbmax = 0.75; Δbmin = -0.75
+    ###############################################
+    ####  State and action grids (shared with  ####
+    ####  run_scenario.jl, scenario_setup.jl)  ####
+    ###############################################
+    state_grid = state_grids(params, Ns_grid, Nb_grid, NΔb_grid)
+    action_grid = action_grids(Nκ, Nη, p.η_max, insurance)
+
+    if contract == :index
+        prob, F_at, η̄_fun = init_sim(action_grid,state_grid,p.δ,p,X; insurer = insurer_pars, Nmc = 20_000)
+        return prob, index_contract(F_at, η̄_fun), Xmc
     end
-    b_grid = bmin:((bmax-bmin)/(Nb_grid-1)):bmax
-    Δb_grid = Δbmin:((Δbmax-Δbmin)/(NΔb_grid-1)):Δbmax
-    smax = 2.5; smin = -4.0; Ns_grid = parse(Int, Ns_grid)
-    s_grid = smin:((smax-smin)/(Ns_grid-1)):smax
-    state_grid = [s_grid, b_grid, Δb_grid]
-
-    ###############################
-    ####  Define action grid  #####
-    ###############################
-    κmin = 0.01; κmax = 0.99; Nκ = parse(Int, Nκ)
-    κ_grid = κmin:((κmax-κmin)/(Nκ-1)):κmax
-    ηmin = 0.0; ηmax = p.η_max; Nη = parse(Int, Nη)
-    η_grid = insurance ? collect(ηmin:((ηmax-ηmin)/(Nη-1)):ηmax) : [0.0]
-    action_grid = [κ_grid, η_grid]
 
     #######################################
     ####  Strike and index functions  #####
@@ -528,33 +539,91 @@ function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;ins
 end
 
 
+#####################################################################
+### Contracts for the forward simulation.
+###
+### sim_step, simulate_ and optimal_actions are written once for both
+### insurance contracts. What differs between them is collected in a
+### NamedTuple with three functions:
+###   premium(pop_state, p)          -> η̄, price of coverage ϕ = 1
+###   transition(pop_state, η̄, p)    -> the model's state update F at that price
+###   realize(pop_state, Xi, ϕ, p)   -> (s_next, ht, ft, wt): next population
+###                                     state, harvest, effort and the claim
+###                                     paid on coverage ϕ, for random draw Xi
+### pop_state = (log stock, Δ log stock, mortality state 1 or 2) before the
+### update; Xi = [μZ, μ_P, μ_Ce, recruitment shock, uniform mortality draw].
+### `realize` must match the model's F, so the simulation and the solved
+### problem agree.
+#####################################################################
+
+"""
+    parametric_contract(F_at, index, strike, X; Nmc = 50_000, seed = 1234)
+
+Contract object for the parametric model (model.jl). The premium is recomputed
+from the insurer capital model at each state (`premium_per_coverage`, integrated
+with the problem's quadrature random variables `X`, i.e. `DP.X`), and the claim is
+`index_insurance(index(s_next, Xi), strike, ϕ)`.
+"""
+function parametric_contract(F_at, index, strike, X; Nmc = 50_000, seed = 1234)
+    premium(pop_state, p) = premium_per_coverage(pop_state, X, p, index, strike; Nmc = Nmc, seed = seed)[1]
+    transition(pop_state, η̄, p) = F_at(η̄, strike(pop_state, p))
+    function realize(pop_state, Xi, ϕ, p)
+        s_next, ht, ft = update_stock(pop_state, Xi[4:5], p)
+        wt = index_insurance(index(s_next, Xi), strike(pop_state, p), ϕ)
+        return s_next, ht, ft, wt
+    end
+    return (premium = premium, transition = transition, realize = realize)
+end
+
+"""
+    index_contract(F_at, η̄_fun)
+
+Contract object for the index model (model_index.jl), from its `init_sim`'s `F_at`
+and premium function `η̄_fun(log stock, Δ log stock, mortality state)`. The
+premium depends only on the mortality state. One joint (mortality, payout) draw
+from `p.T_joint` gives both the next mortality state and the payout, as in the
+model's F, so `p` must carry `T_joint`.
+"""
+function index_contract(F_at, η̄_fun)
+    premium(pop_state, p) = η̄_fun(pop_state[1], pop_state[2], pop_state[3])
+    transition(pop_state, η̄, p) = F_at(η̄)
+    function realize(pop_state, Xi, ϕ, p)
+        j = draw_joint(pop_state[3], p, Xi[5])
+        s_next, ht, ft = update_stock(pop_state, Xi[4:5], p, joint_mortality(j) - 1)
+        wt = joint_payout(j) ? ϕ : 0.0
+        return s_next, ht, ft, wt
+    end
+    return (premium = premium, transition = transition, realize = realize)
+end
+
+
 # One step of a forward simulation under the optimal policy.
 #
 # s uses the same convention as the dynamic program:
 #   s = [disc, log(savings - s̄), log stock, Δ log stock]
 # so an initial state with savings - s̄ = 0.1 is [encode_discrete(0,0), log(0.1), ...].
 #
-# F_at, index and strike are passed in explicitly (F_at and strike from rebuild_model,
-# index from rebuild_model's fifth return value) instead of being read from globals.
+# `contract` comes from parametric_contract or index_contract (rebuild_model with
+# contract = :index returns one). The parametric call
+# sim_step(s,p,DP,F_at,index,strike,rng) still works: it builds the parametric
+# contract from F_at, index and strike (from rebuild_model).
 #
 # Always returns the same 8-tuple:
 #   (s_next, ϕ, w, y, κ, η, IM_next, ξ)
 # Once bankrupt, the stock keeps evolving, and the economic outputs are NaN (ϕ and w are 0).
-function sim_step(s,p,DP,F_at,index,strike,rng)
+function sim_step(s,p,DP,contract::NamedTuple,rng)
 
-    # Unpack states with the same helper the model uses, so the conventions match
+    # Unpack states with the same helper the model uses, so the conventions match;
+    # the budget (including positive y0) is the one u(s,p) and F use
     Ib, budget_constraint, st, pop_state = unpack_state(s,p) # st = savings level
-    if p.y0 > 0.0 # mirror u(s,p) in init_sim
-        budget_constraint += p.y0
-    end
 
     # draw the random variables up front so the RNG stream does not depend on bankruptcy
     Xi = [p.μZ, p.μ_P, p.μ_Ce, p.σ_R*randn(rng), rand(rng)]
-    _,pt,c_et,Rt,mrng = Xi
+    _,pt,c_et,_,_ = Xi
 
-    # Already bankrupt: no decisions, only the stock evolves
+    # Already bankrupt: no decisions, only the stock evolves (no coverage, so no claim)
     if Ib == 1
-        s_next,_,_ = update_stock(pop_state,[Rt,mrng],p)
+        s_next,_,_,_ = contract.realize(pop_state, Xi, 0.0, p)
         IM_next = round(Int,s_next[3]) - 1
         st_1 = [encode_discrete(1,IM_next), s[2], s_next[1], s_next[2]]
         return st_1, 0.0, 0.0, NaN, NaN, NaN, IM_next, NaN
@@ -564,10 +633,9 @@ function sim_step(s,p,DP,F_at,index,strike,rng)
         error("sim_step: non-positive budget ($budget_constraint) in a non-bankrupt state s = $s")
     end
 
-    # Calculate strike and premium costs once
-    η̄, El = premium_per_coverage(pop_state,DP.X,p,index,strike; Nmc = 50_000, seed = 1234)
-    zc = strike(pop_state,p)
-    Ft = F_at(η̄,zc)
+    # premium per unit of coverage, and the state update at that premium, once
+    η̄ = contract.premium(pop_state, p)
+    Ft = contract.transition(pop_state, η̄, p)
 
     # calculate optimal action
     _,u = ValueFunctionIterations.ENPV(s, DP.u(s,DP.p), DP.X, DP.R, Ft, DP.p, DP.δ, DP.V)
@@ -584,13 +652,10 @@ function sim_step(s,p,DP,F_at,index,strike,rng)
     # coverage
     ϕ = coverage(η̄,ηt)
 
-    # update population
-    s_next,ht,ft = update_stock(pop_state,[Rt,mrng],p)
+    # update population and pay the claim
+    s_next,ht,ft,wt = contract.realize(pop_state, Xi, ϕ, p)
     yt = income(ht, ft, pt, c_et)
     IM_next = round(Int,s_next[3]) - 1
-
-    # insurance payout
-    wt = index_insurance(index(s_next,Xi),zc,ϕ)
 
     # update savings
     st1 = update_savings(st,κt, ηt, yt, wt, p.y0, p.ks, p.kb)
@@ -607,13 +672,17 @@ function sim_step(s,p,DP,F_at,index,strike,rng)
         return st_1, ϕ, wt, yt, κt, ηt, IM_next, ξ
     end
     st_1 = [encode_discrete(0,IM_next), log(st1-p.s̄), s_next[1], s_next[2]]
-    
+
     return st_1, ϕ, wt, yt, κt, ηt, IM_next, ξ
 end
 
+# parametric call, as before
+sim_step(s,p,DP,F_at,index,strike,rng) =
+    sim_step(s,p,DP,parametric_contract(F_at,index,strike,DP.X),rng)
 
 
-function simulate_(s0,p,DP,F_at,index,strike;N=100,seed = 123)
+
+function simulate_(s0,p,DP,contract::NamedTuple;N=100,seed = 123)
 
     # initialize the simulation
     rng = Random.Xoshiro(seed)
@@ -625,30 +694,35 @@ function simulate_(s0,p,DP,F_at,index,strike;N=100,seed = 123)
     η_ = zeros(N); M_ = zeros(N); ξ_ = zeros(N)
 
     for t in 1:N
-        st, ϕ, wt, yt, κt, ηt, Mt, ξt = sim_step(st,p,DP,F_at,index,strike,rng)
+        st, ϕ, wt, yt, κt, ηt, Mt, ξt = sim_step(st,p,DP,contract,rng)
         s_[t]=exp(st[2])+p.s̄ ; b_[t]=exp(st[3])
         ϕ_[t]=ϕ; w_[t]=wt; y_[t]=yt;
         κ_[t]=κt; η_[t]=ηt; M_[t]=Mt; ξ_[t] = ξt
     end 
 
     return s_, b_, ϕ_, w_, y_, κ_, η_, M_, ξ_
-end 
+end
+
+# parametric call, as before
+simulate_(s0,p,DP,F_at,index,strike;N=100,seed = 123) =
+    simulate_(s0,p,DP,parametric_contract(F_at,index,strike,DP.X);N=N,seed=seed)
 
 
 
-function optimal_actions(s,p,DP,F_at,index,strike)
+# Optimal actions in state s, and the claim they would pay with average
+# recruitment and a high mortality draw (uniform draw 1 lands in the last state of
+# the chain: high mortality, and for the index contract also a payout).
+function optimal_actions(s,p,DP,contract::NamedTuple)
 
     # Unpack states with the same helper the model uses, so the conventions match
     _, _, _, pop_state = unpack_state(s,p) # st = savings level
 
-    # draw the random variables up front so the RNG stream does not depend on bankruptcy
+    # average recruitment, high mortality draw
     Xi = [p.μZ, p.μ_P, p.μ_Ce, 0, 1]
-    _,pt,c_et,Rt,mrng = Xi
 
-    # Calculate strike and premium costs once
-    η̄, El = premium_per_coverage(pop_state,DP.X,p,index,strike; Nmc = 50_000, seed = 1234)
-    zc = strike(pop_state,p)
-    Ft = F_at(η̄,zc)
+    # premium per unit of coverage, and the state update at that premium, once
+    η̄ = contract.premium(pop_state, p)
+    Ft = contract.transition(pop_state, η̄, p)
 
     # calculate optimal action
     _,u = ValueFunctionIterations.ENPV(s, DP.u(s,DP.p), DP.X, DP.R, Ft, DP.p, DP.δ, DP.V)
@@ -657,11 +731,12 @@ function optimal_actions(s,p,DP,F_at,index,strike)
         # coverage
     ϕt = coverage(η̄,ηt)
 
-    # update population
-    s_next,ht,ft = update_stock(pop_state,[Rt,mrng],p) # average recruitments and high mortaltiy 
-
-    # insurance payout
-    wt = index_insurance(index(s_next,Xi),zc,ϕt)
+    # insurance payout with average recruitment and high mortality
+    _,_,_,wt = contract.realize(pop_state, Xi, ϕt, p)
 
     return κt, ηt, ϕt, wt
-end 
+end
+
+# parametric call, as before
+optimal_actions(s,p,DP,F_at,index,strike) =
+    optimal_actions(s,p,DP,parametric_contract(F_at,index,strike,DP.X))
