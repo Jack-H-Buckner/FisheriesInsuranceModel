@@ -25,10 +25,17 @@ cv = 0.0 # variable insurance costs,
 κ_bankrupt_RA = 0.01 # consumption when bankrupt
 γ_RA = 1.001 # Risk aversion 
 γ_no_RA = 0.0 # Risk aversion
+# Interpolation of the value function over the continuous states; src/run_scenario.jl maps it to the
+# B-spline (a symbol, so this file loads without Interpolations). The no_RA analyses use linear: the
+# cubic spline over/undershoots where the value function drops steeply near the bankruptcy threshold
+# (runs/spline_order.sh). The RA solves were made with, and stay on, the cubic spline.
+vf_interp_RA = :cubic
+vf_interp_no_RA = :linear
 # Values the life-history files use (default: the risk averse set). An analysis in parameters/V2/analyses/
 # switches to the no risk aversion set (risk aversion only through bankruptcy) with
-# y0 = y0_no_RA; κ_bankrupt = κ_bankrupt_no_RA; γ = γ_no_RA
+# y0 = y0_no_RA; κ_bankrupt = κ_bankrupt_no_RA; γ = γ_no_RA; vf_interp = vf_interp_no_RA
 y0 = y0_RA
 κ_bankrupt = κ_bankrupt_RA
 γ = γ_RA
+vf_interp = vf_interp_RA
 η_max = 0.1 # upper bound of the insurance premium spending (η) grid, as a share of the budget; used by every run script

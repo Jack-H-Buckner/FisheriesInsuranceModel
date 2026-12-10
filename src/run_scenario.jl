@@ -29,6 +29,11 @@
 ###                set_index_T after the parameter file is built and calibrated.
 ###                Relief is not available with the index contract.
 ###
+### Value function interpolation: `vf_interp` from the parameter files, cubic
+### B-spline for the risk averse analyses and linear for the no_RA ones (see
+### parameters/V2/universal_params.jl). The saved sol.jld2 keeps its interpolation,
+### so code that loads a solve needs no setting.
+###
 ### Everything else (state grids, κ grid, η upper bound, discount rate,
 ### insurer parameters) is identical across scenarios and contracts, so value
 ### functions and policies are directly comparable. The grids come from
@@ -52,9 +57,12 @@ include(joinpath(@__DIR__, "plotting.jl"))
 include(joinpath(@__DIR__, "scenario_setup.jl")) # state_grids, action_grids
 include(joinpath(@__DIR__, "../parameters/V2/$params.jl"))
 include(joinpath(@__DIR__, "../parameters/V2/insurer_capital_model.jl"))
-# interpolation of the value function; an analysis file may set it (spline_RA.jl, spline_no_RA.jl),
-# otherwise the cubic B-spline every other analysis was solved with
-@isdefined(vf_order) || (vf_order = BSpline(Cubic(Line(OnGrid()))))
+# interpolation of the value function: `vf_interp` is set by universal_params.jl (:cubic for the
+# risk averse analyses, :linear for the no_RA ones, which switch with vf_interp = vf_interp_no_RA)
+# and may be overridden by the analysis file (spline_RA.jl, spline_no_RA.jl)
+vf_order = vf_interp === :linear ? BSpline(Linear()) :
+           vf_interp === :cubic  ? BSpline(Cubic(Line(OnGrid()))) :
+           error("vf_interp must be :linear or :cubic, got $vf_interp (analysis $analysis)")
 if with_relief
     include(joinpath(@__DIR__, "../parameters/V2/disaster_relief.jl")) # pR
     p = ComponentArray(merge(NamedTuple(p), (pR = pR,)))
@@ -95,7 +103,8 @@ end
 function main(params, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter)
     println("analysis $analysis, scenario $tag: insurance = $insurance, relief = $with_relief, ",
             is_index ? "index contract pr = $index_pr, re = $index_re" :
-                       "strike_type = $strike_type, ξ = $(p.ξ)")
+                       "strike_type = $strike_type, ξ = $(p.ξ)",
+            ", value function interpolation = $vf_interp")
     ###################################
     ####  Define random variables #####
     ###################################

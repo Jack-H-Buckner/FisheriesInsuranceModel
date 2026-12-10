@@ -7,3 +7,4 @@ strike_type = "variable"
 y0 = y0_no_RA
 κ_bankrupt = κ_bankrupt_no_RA
 γ = γ_no_RA
+vf_interp = vf_interp_no_RA # linear value function interpolation (universal_params.jl)

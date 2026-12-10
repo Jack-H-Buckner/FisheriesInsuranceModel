@@ -12,6 +12,7 @@
 y0 = y0_no_RA
 κ_bankrupt = κ_bankrupt_no_RA
 γ = γ_no_RA
+vf_interp = vf_interp_no_RA # linear value function interpolation (universal_params.jl)
 # Arguments after the first two only label the output folder (see index_RA.jl).
 length(analysis_args) >= 2 ||
     error("analysis index_no_RA needs at least 2 extra arguments: precision and recall, got $(analysis_args)")

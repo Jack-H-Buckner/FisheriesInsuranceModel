@@ -11,14 +11,20 @@
 # submitted once per risk setting (as pr = re = 1).
 # 2 risk settings x (11 insured designs + 1 uninsured) = 24 jobs, on the CQLS HPC.
 # Run from anywhere on the cluster:
-#   bash runs/index.sh [node]
-#   DRYRUN=1 bash runs/index.sh   # print the jobs without submitting them
+#   bash runs/index.sh [node] [RA|no_RA|both]   # default both; no_RA re-solves only the no_RA runs
+#   DRYRUN=1 bash runs/index.sh kawashiro05 no_RA   # print the jobs without submitting them
 # Results: results/V2/index_<RA|no_RA>/RA_intermidiate_<ins|noins>_norel_q<pr>_<re>/
 #          (sol.jld2, simulation.png, value_function.png, index_contract.toml)
 # Logs:    scenario-index_<RA|no_RA>-pr<pr>-re<re>-ins<0|1>-StdOut  (in the directory you run this from)
 
 DIRPATH=/home/ceoas/bucknejo/github/
 NODE=${1:-kawashiro05}
+RISK=${2:-both} # risk setting(s) to submit: RA, no_RA or both
+case $RISK in
+  RA|no_RA) RISKS=$RISK ;;
+  both)     RISKS="RA no_RA" ;;
+  *) echo "risk setting must be RA, no_RA or both, got '$RISK'" >&2; exit 1 ;;
+esac
 PROCS=20
 LH=RA_intermidiate
 REL=0 # the index contract has no relief variant
@@ -51,7 +57,7 @@ submit() {
   fi
 }
 
-for ANALYSIS in index_RA index_no_RA; do
+for R in $RISKS; do ANALYSIS=index_$R
   submit $ANALYSIS 1.0 1.0 0 # uninsured baseline, once per risk setting
   tail -n +2 "$SWEEP" | while IFS=, read -r arm pr re; do
     submit $ANALYSIS $pr $re 1
