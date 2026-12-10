@@ -41,7 +41,8 @@ include("state_encoding.jl")
 # coverage ϕ = 1 (the stock arguments are ignored).
 # Unlike the parametric init there is no `index` or `strike` argument: the payout is
 # the joint draw, not a function of the stock.
-function init(action_grid,state_grid,δ,p,X; insurer = insurer_pars, Nmc = 20_000)
+function init(action_grid,state_grid,δ,p,X; insurer = insurer_pars, Nmc = 20_000,
+              vf_order = BSpline(Cubic(Line(OnGrid())))) # vf_order: see init in model.jl
     check_index_chain(p) # p.T_joint must sum out to p.T, see index_contracts.jl
     p = add_insurer_parameters(p, insurer)
 
@@ -129,7 +130,7 @@ function init(action_grid,state_grid,δ,p,X; insurer = insurer_pars, Nmc = 20_00
 
     # one continuous grid set per discrete state; bankrupt states have dummy grids
     grids = [decode_discrete(d)[1] == 1 ? [0:1,0:1,0:1] : [s_grid, b_grid, Δb_grid] for d in 1:N_DISCRETE_STATES]
-    V = ValueFunction(N_DISCRETE_STATES, grids)
+    V = ValueFunction(N_DISCRETE_STATES, grids; order = vf_order)
     prob = DynamicProgram(V, R, F, p, u,  X, δ; solve = false)
 
     return prob, η̄_interp
@@ -143,7 +144,8 @@ end
 # same problem as init, plus F_at(η̄), the state update at a given premium η̄.
 # Requirements on p and X as for init. Returns (prob, F_at, η̄_interp), where
 # η̄_interp(log stock, Δ log stock, mortality state) is the premium function from init.
-function init_sim(action_grid,state_grid,δ,p,X; insurer = insurer_pars, Nmc = 20_000)
+function init_sim(action_grid,state_grid,δ,p,X; insurer = insurer_pars, Nmc = 20_000,
+                  vf_order = BSpline(Cubic(Line(OnGrid()))))
     check_index_chain(p) # p.T_joint must sum out to p.T, see index_contracts.jl
     p = add_insurer_parameters(p, insurer)
 
@@ -240,7 +242,7 @@ function init_sim(action_grid,state_grid,δ,p,X; insurer = insurer_pars, Nmc = 2
     
     # one continuous grid set per discrete state; bankrupt states have dummy grids
     grids = [decode_discrete(d)[1] == 1 ? [0:1,0:1,0:1] : [s_grid, b_grid, Δb_grid] for d in 1:N_DISCRETE_STATES]
-    V = ValueFunction(N_DISCRETE_STATES, grids)
+    V = ValueFunction(N_DISCRETE_STATES, grids; order = vf_order)
     prob = DynamicProgram(V, R, F, p, u,  X, δ; solve = false)
 
     return prob, F_at, η̄_interp

@@ -39,7 +39,8 @@ include("state_encoding.jl")
 # are exact. The interpolation (linear, flat extrapolation) is only used off the grid,
 # e.g. when simulating. Returns the problem and the premium interpolation
 # η̄(log stock, Δ log stock, mortality state): the price of coverage ϕ = 1.
-function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000)
+function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000,
+              vf_order = BSpline(Cubic(Line(OnGrid())))) # vf_order: see init in model.jl
     p = add_insurer_parameters(p, insurer)
 
     # unpack grid and set grid for mortlatity and bankruptcy 
@@ -141,7 +142,7 @@ function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars
 
     # one continuous grid set per discrete state; bankrupt states have dummy grids
     grids = [decode_discrete(d)[1] == 1 ? [0:1,0:1,0:1] : [s_grid, b_grid, Δb_grid] for d in 1:N_DISCRETE_STATES]
-    V = ValueFunction(N_DISCRETE_STATES, grids)
+    V = ValueFunction(N_DISCRETE_STATES, grids; order = vf_order)
     prob = DynamicProgram(V, R, F, p, u,  X, δ; solve = false)
 
     return prob, η̄_interp
@@ -155,7 +156,8 @@ end
 # arguments so a simulation can price coverage exactly at each state (F_at).
 # `init` is kept as it is because the saved solutions were solved with it.
 # Returns (prob, F_at, strike).
-function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000)
+function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000,
+                  vf_order = BSpline(Cubic(Line(OnGrid()))))
     p = add_insurer_parameters(p, insurer)
 
     κ_grid,η_grid = action_grid
@@ -250,7 +252,7 @@ function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_
     end
 
     grids = [decode_discrete(d)[1] == 1 ? [0:1,0:1,0:1] : [s_grid, b_grid, Δb_grid] for d in 1:N_DISCRETE_STATES]
-    V = ValueFunction(N_DISCRETE_STATES, grids)
+    V = ValueFunction(N_DISCRETE_STATES, grids; order = vf_order)
     prob = DynamicProgram(V, R, F, p, u,  X, δ; solve = false)
 
     return prob, F_at, strike

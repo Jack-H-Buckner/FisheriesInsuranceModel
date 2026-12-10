@@ -224,7 +224,40 @@ function plot_value_function(prob;Δblow = -0.5, Δbhigh = 0.5)
         push!(plts,plt)
     end
     Plots.plot(plts...,layout = (2,2))
-end 
+end
+
+# The value function along savings, the companion of plot_value_function (which runs
+# along the stock): same four panels (low/high Δ log stock x typical/high mortality),
+# solvent, one line per stock grid value (dark = low stock). Each line is the
+# interpolant evaluated on a fine savings grid (`Nfine` points), with the savings grid
+# nodes marked, so any over/undershoot of the spline between nodes is visible.
+# x axis: the state variable log(savings - s̄) (`levels = false`) or savings - s̄.
+# Only prob.V is used, so a loaded value function can be passed as (V = Vfun,).
+function plot_value_function_savings(prob; Δblow = -0.5, Δbhigh = 0.5, Nfine = 300, levels = false)
+    s_grid = prob.V.Bslines[1].grid[1]
+    b_grid = prob.V.Bslines[1].grid[2]
+    s_fine = range(first(s_grid), last(s_grid), length = Nfine)
+    xval(s) = levels ? exp.(s) : s
+    xlab = levels ? "Savings - s̄" : "log(savings - s̄)"
+    m_Δb_grid = [Δblow  Δblow Δbhigh Δbhigh; 1 2 1 2] # row 1 Δb, row 2 mortality state
+    titles = ["low ΔB; typical M", "low ΔB; high M", "high ΔB; typical M", "high ΔB; high M"]
+    colors = cgrad(:viridis, length(b_grid), categorical = true)
+    plts = []
+    for i in 1:size(m_Δb_grid)[2]
+        Δbt = m_Δb_grid[1,i]; mt = m_Δb_grid[2,i]
+        disc = encode_discrete(0, round(Int,mt) - 1) # solvent, mortality state mt
+        plt = Plots.plot(xlabel = xlab, ylabel = "Utility present value", title = titles[i])
+        for (j, b) in enumerate(b_grid)
+            V = broadcast(s -> prob.V([disc,s,b,Δbt]), s_fine)
+            Plots.plot!(plt, xval(s_fine), V, color = colors[j], linewidth = 1.5, label = "")
+            Vn = broadcast(s -> prob.V([disc,s,b,Δbt]), s_grid)
+            Plots.scatter!(plt, xval(collect(s_grid)), Vn, color = colors[j], markersize = 2,
+                           markerstrokewidth = 0, label = "")
+        end
+        push!(plts,plt)
+    end
+    Plots.plot(plts...,layout = (2,2))
+end
 
 
 function plot_policy(coverage_1,coverage_2,coverage_3,title;

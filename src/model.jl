@@ -38,7 +38,14 @@ include("state_encoding.jl")
 # are exact. The interpolation (linear, flat extrapolation) is only used off the grid,
 # e.g. when simulating. Returns the problem and the premium interpolation
 # η̄(log stock, Δ log stock, mortality state): the price of coverage ϕ = 1.
-function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000)
+# `vf_order` is the interpolation of the value function over the continuous states.
+# The default, the cubic B-spline, is what the saved solutions were solved with;
+# vf_order = BSpline(Linear()) gives piecewise linear interpolation, which does not
+# over/undershoot where the value function is steep (near the bankruptcy threshold).
+# The same keyword is on init_sim and on init/init_sim in model_with_relief.jl and
+# model_index.jl.
+function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000,
+              vf_order = BSpline(Cubic(Line(OnGrid()))))
     p = add_insurer_parameters(p, insurer)
 
     # unpack grid and set grid for mortlatity and bankruptcy 
@@ -122,7 +129,7 @@ function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars
 
     # one continuous grid set per discrete state; bankrupt states have dummy grids
     grids = [decode_discrete(d)[1] == 1 ? [0:1,0:1,0:1] : [s_grid, b_grid, Δb_grid] for d in 1:N_DISCRETE_STATES]
-    V = ValueFunction(N_DISCRETE_STATES, grids)
+    V = ValueFunction(N_DISCRETE_STATES, grids; order = vf_order)
     prob = DynamicProgram(V, R, F, p, u,  X, δ; solve = false)
 
     return prob, η̄_interp
@@ -132,7 +139,8 @@ end
 
 
 
-function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000)
+function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000,
+                  vf_order = BSpline(Cubic(Line(OnGrid()))))
     
     p = add_insurer_parameters(p, insurer)
 
@@ -225,7 +233,7 @@ function init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_
     
     # one continuous grid set per discrete state; bankrupt states have dummy grids
     grids = [decode_discrete(d)[1] == 1 ? [0:1,0:1,0:1] : [s_grid, b_grid, Δb_grid] for d in 1:N_DISCRETE_STATES]
-    V = ValueFunction(N_DISCRETE_STATES, grids)
+    V = ValueFunction(N_DISCRETE_STATES, grids; order = vf_order)
     prob = DynamicProgram(V, R, F, p, u,  X, δ; solve = false)
 
     return prob, F_at, strike

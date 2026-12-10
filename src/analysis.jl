@@ -508,7 +508,8 @@ scenario_setup.jl) so a saved solution can be loaded into it and simulated.
   is the object `simulate_`, `sim_step` and `optimal_actions` take (see
   `index_contract`).
 """
-function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;insurance=true,strike_type="variable",with_relief=false,contract=:parametric)
+function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;insurance=true,strike_type="variable",with_relief=false,contract=:parametric,
+                       vf_order=BSpline(Cubic(Line(OnGrid())))) # vf_order: see init in model.jl
     contract in (:parametric, :index) || error("contract must be :parametric or :index, got $contract")
     contract == :index && with_relief && error("relief is not available with the index contract")
     with_relief == has_relief() || error(with_relief ?
@@ -534,7 +535,7 @@ function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;ins
     action_grid = action_grids(Nκ, Nη, p.η_max, insurance)
 
     if contract == :index
-        prob, F_at, η̄_fun = init_sim(action_grid,state_grid,p.δ,p,X; insurer = insurer_pars, Nmc = 20_000)
+        prob, F_at, η̄_fun = init_sim(action_grid,state_grid,p.δ,p,X; insurer = insurer_pars, Nmc = 20_000, vf_order = vf_order)
         return prob, index_contract(F_at, η̄_fun), Xmc
     end
 
@@ -548,7 +549,7 @@ function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;ins
     ####  Set up dynamic program  ####
     ##################################
     δ = p.δ
-    prob, F_at, strike= init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000)
+    prob, F_at, strike= init_sim(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000, vf_order = vf_order)
     return prob, F_at, strike, Xmc, index
 end
 

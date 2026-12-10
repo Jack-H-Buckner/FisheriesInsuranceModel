@@ -52,6 +52,9 @@ include(joinpath(@__DIR__, "plotting.jl"))
 include(joinpath(@__DIR__, "scenario_setup.jl")) # state_grids, action_grids
 include(joinpath(@__DIR__, "../parameters/V2/$params.jl"))
 include(joinpath(@__DIR__, "../parameters/V2/insurer_capital_model.jl"))
+# interpolation of the value function; an analysis file may set it (spline_RA.jl, spline_no_RA.jl),
+# otherwise the cubic B-spline every other analysis was solved with
+@isdefined(vf_order) || (vf_order = BSpline(Cubic(Line(OnGrid()))))
 if with_relief
     include(joinpath(@__DIR__, "../parameters/V2/disaster_relief.jl")) # pR
     p = ComponentArray(merge(NamedTuple(p), (pR = pR,)))
@@ -114,11 +117,11 @@ function main(params, Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad, maxiter)
     ##################################
     δ = p.δ
     if is_index
-        prob, η̄_fun = init(action_grid, state_grid, δ, p, X)
+        prob, η̄_fun = init(action_grid, state_grid, δ, p, X; vf_order = vf_order)
     else
         strike = make_strike(strike_type) # "fixed" or "variable", set in parameters/V2/universal_params.jl
         index_fn = (s, X) -> exp(s[1]) + X[1]
-        prob, η̄_interp = init(action_grid, state_grid, δ, p, X, index_fn, strike)
+        prob, η̄_interp = init(action_grid, state_grid, δ, p, X, index_fn, strike; vf_order = vf_order)
     end
     println("solving (maxiter = $maxiter)")
     flush(stdout)
