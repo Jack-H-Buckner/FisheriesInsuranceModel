@@ -61,6 +61,21 @@ function decode_discrete(disc)
     return ntuple(i -> (d >> (i - 1)) & 1, Val(N_DISCRETE_FLAGS))
 end
 
+# Layout-agnostic helpers, for code that runs with either layout (the forward
+# simulation in analysis.jl): the disaster flag ID exists only with relief.
+has_relief() = N_DISCRETE_FLAGS == 3
+
+# Encode (Ib, ID, IM) in the loaded layout. Without relief ID is dropped, and must
+# be 0: a declared disaster cannot exist in a model without relief.
+function encode_state(Ib, ID, IM)
+    has_relief() && return encode_discrete(Ib, ID, IM)
+    Int(ID) == 0 || throw(ArgumentError("ID = $ID, but the loaded model has no disaster relief (DISCRETE_FLAGS = $DISCRETE_FLAGS)"))
+    return encode_discrete(Ib, IM)
+end
+
+# The disaster declaration flag of a discrete state; always 0 without relief.
+disaster_flag(disc) = has_relief() ? decode_discrete(disc)[2] : 0
+
 # Split a full state s = (disc, log(savings - s̄), log stock, Δ log stock) into
 #   bankruptcy        : Ib (0 or 1)
 #   budget_constraint : what can be spent on consumption + premiums this period:

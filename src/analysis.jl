@@ -10,6 +10,7 @@ if !@isdefined(DISCRETE_FLAGS)
 end
 @isdefined(plot_simulation) || include("../src/plotting.jl")
 include("../src/scenario_setup.jl") # state_grids, action_grids
+@isdefined(ce_gain) || include("../src/value_diffs_V2.jl") # V2 welfare comparison (run_value_diffs_V2.jl)
 
 """
     markov_state_mask(nodes, s, T; state)
@@ -261,6 +262,14 @@ function coverage_levels_variable_strike(params; smax = log(2.0))
 end 
 
 
+#####################################################################
+### V1 ONLY: certianty_equivelent, value_diffs (and coverage_levels
+### above) read the V1 solves (results/<params>/, parameters/<params>.jl).
+### For the V2 solves use value_diffs_V2.jl / run_value_diffs_V2.jl.
+### Kept unchanged so the V1 tables stay reproducible, but note that
+### certianty_equivelent does not invert utility() exactly (it omits
+### the -1 of ce_consumption), which matters whenever γ != 0.
+#####################################################################
 function certianty_equivelent(prob,state)
     inverse_utility(prob.V(state)*(1-prob.δ),prob.p.γ)
 end
@@ -502,6 +511,11 @@ scenario_setup.jl) so a saved solution can be loaded into it and simulated.
 function rebuild_model(params,p,Nκ, Nη, Ns_grid, Nb_grid, NΔb_grid, Nquad;insurance=true,strike_type="variable",with_relief=false,contract=:parametric)
     contract in (:parametric, :index) || error("contract must be :parametric or :index, got $contract")
     contract == :index && with_relief && error("relief is not available with the index contract")
+    with_relief == has_relief() || error(with_relief ?
+        "with_relief = true, but the loaded model has no relief: include src/model_with_relief.jl (in a fresh session) instead of model.jl" :
+        "with_relief = false, but model_with_relief.jl is loaded: pass with_relief = true, or restart and include model.jl")
+    with_relief && !hasproperty(p, :pR) && error("with relief, p needs pR: include parameters/V2/disaster_relief.jl and " *
+        "set p = ComponentArray(merge(NamedTuple(p), (pR = pR,))), as src/run_scenario.jl does")
 
     ###################################
     ####  Define random variables #####
@@ -601,32 +615,47 @@ end
 #
 # s uses the same convention as the dynamic program:
 #   s = [disc, log(savings - s̄), log stock, Δ log stock]
-# so an initial state with savings - s̄ = 0.1 is [encode_discrete(0,0), log(0.1), ...].
+# so an initial state with savings - s̄ = 0.1 is [encode_state(0,0,0), log(0.1), ...]
+# (encode_state(Ib, ID, IM) works with or without relief; ID must be 0 without).
 #
 # `contract` comes from parametric_contract or index_contract (rebuild_model with
 # contract = :index returns one). The parametric call
 # sim_step(s,p,DP,F_at,index,strike,rng) still works: it builds the parametric
 # contract from F_at, index and strike (from rebuild_model).
 #
-# Always returns the same 8-tuple:
-#   (s_next, ϕ, w, y, κ, η, IM_next, ξ)
-# Once bankrupt, the stock keeps evolving, and the economic outputs are NaN (ϕ and w are 0).
+# With disaster relief (model_with_relief.jl loaded) the discrete state also carries
+# the declaration flag ID, and relief is paid exactly as in the model's F: `relief`
+# (disaster_relief.jl) pays p.Relief from a standing declaration with probability
+# p.pR and declares a disaster after a high mortality year, and the payment is added
+# to savings before update_savings. Without relief none of this runs: ID is always
+# 0 and no relief is paid.
+#
+# Always returns the same 10-tuple:
+#   (s_next, ϕ, w, y, κ, η, IM_next, ξ, Rel, ID_next)
+# Rel is the relief paid this period and ID_next the declaration status after it
+# (both 0 without relief). Callers that destructure the first 8 still work.
+# Once bankrupt, the stock keeps evolving, and the economic outputs are NaN (ϕ, w and
+# Rel are 0; a declaration standing at bankruptcy is dropped, as in the model, where
+# all bankrupt states are one state).
 function sim_step(s,p,DP,contract::NamedTuple,rng)
 
     # Unpack states with the same helper the model uses, so the conventions match;
     # the budget (including positive y0) is the one u(s,p) and F use
     Ib, budget_constraint, st, pop_state = unpack_state(s,p) # st = savings level
+    ID = disaster_flag(s[1]) # 0 without relief
 
-    # draw the random variables up front so the RNG stream does not depend on bankruptcy
-    Xi = [p.μZ, p.μ_P, p.μ_Ce, p.σ_R*randn(rng), rand(rng)]
-    _,pt,c_et,_,_ = Xi
+    # draw the random variables up front so the RNG stream does not depend on
+    # bankruptcy, or on the model: the relief draw Xi[6] is taken (and ignored)
+    # without relief too, so a seed gives the same stock path with and without it
+    Xi = [p.μZ, p.μ_P, p.μ_Ce, p.σ_R*randn(rng), rand(rng), rand(rng)]
+    _,pt,c_et,_,_,u_relief = Xi
 
     # Already bankrupt: no decisions, only the stock evolves (no coverage, so no claim)
     if Ib == 1
         s_next,_,_,_ = contract.realize(pop_state, Xi, 0.0, p)
         IM_next = round(Int,s_next[3]) - 1
-        st_1 = [encode_discrete(1,IM_next), s[2], s_next[1], s_next[2]]
-        return st_1, 0.0, 0.0, NaN, NaN, NaN, IM_next, NaN
+        st_1 = [encode_state(1,0,IM_next), s[2], s_next[1], s_next[2]]
+        return st_1, 0.0, 0.0, NaN, NaN, NaN, IM_next, NaN, 0.0, 0
     end
 
     if budget_constraint <= 0.0
@@ -657,23 +686,28 @@ function sim_step(s,p,DP,contract::NamedTuple,rng)
     yt = income(ht, ft, pt, c_et)
     IM_next = round(Int,s_next[3]) - 1
 
+    # disaster relief, as in model_with_relief.jl's F: paid from the current
+    # declaration, then a new declaration after a high mortality year; the payment
+    # is added to savings before they are updated. Skipped without relief.
+    ID_next, Rel = has_relief() ? relief(ID, IM_next, u_relief, p) : (0, 0.0)
+
     # update savings
-    st1 = update_savings(st,κt, ηt, yt, wt, p.y0, p.ks, p.kb)
+    st1 = update_savings(st + Rel,κt, ηt, yt, wt, p.y0, p.ks, p.kb)
     if st1 < p.s̄
         print(st1, " ")
         print(st, " ", κt, " ", ηt, " ",yt, " ", p.y0)
     end
-    
+
 
     # if the budget constraint is violated, go bankrupt
     # (the mortality state is kept so the stock can keep evolving in the simulation)
     if bankrupt(st1,p.s̄,Ib+1.0)
-        st_1 = [encode_discrete(1,IM_next), -6.0, s_next[1], s_next[2]]
-        return st_1, ϕ, wt, yt, κt, ηt, IM_next, ξ
+        st_1 = [encode_state(1,0,IM_next), -6.0, s_next[1], s_next[2]]
+        return st_1, ϕ, wt, yt, κt, ηt, IM_next, ξ, Rel, 0
     end
-    st_1 = [encode_discrete(0,IM_next), log(st1-p.s̄), s_next[1], s_next[2]]
+    st_1 = [encode_state(0,ID_next,IM_next), log(st1-p.s̄), s_next[1], s_next[2]]
 
-    return st_1, ϕ, wt, yt, κt, ηt, IM_next, ξ
+    return st_1, ϕ, wt, yt, κt, ηt, IM_next, ξ, Rel, ID_next
 end
 
 # parametric call, as before
@@ -692,15 +726,18 @@ function simulate_(s0,p,DP,contract::NamedTuple;N=100,seed = 123)
     s_ = zeros(N); b_ = zeros(N); ϕ_ = zeros(N); 
     w_ = zeros(N); y_ = zeros(N); κ_ = zeros(N)
     η_ = zeros(N); M_ = zeros(N); ξ_ = zeros(N)
+    R_ = zeros(N); D_ = zeros(N) # relief paid, disaster declared after the step
 
     for t in 1:N
-        st, ϕ, wt, yt, κt, ηt, Mt, ξt = sim_step(st,p,DP,contract,rng)
+        st, ϕ, wt, yt, κt, ηt, Mt, ξt, Rt, Dt = sim_step(st,p,DP,contract,rng)
         s_[t]=exp(st[2])+p.s̄ ; b_[t]=exp(st[3])
         ϕ_[t]=ϕ; w_[t]=wt; y_[t]=yt;
         κ_[t]=κt; η_[t]=ηt; M_[t]=Mt; ξ_[t] = ξt
-    end 
+        R_[t]=Rt; D_[t]=Dt
+    end
 
-    return s_, b_, ϕ_, w_, y_, κ_, η_, M_, ξ_
+    # R_ and D_ are last so the 9-name destructuring used before relief still works
+    return s_, b_, ϕ_, w_, y_, κ_, η_, M_, ξ_, R_, D_
 end
 
 # parametric call, as before
@@ -740,3 +777,35 @@ end
 # parametric call, as before
 optimal_actions(s,p,DP,F_at,index,strike) =
     optimal_actions(s,p,DP,parametric_contract(F_at,index,strike,DP.X))
+
+
+
+"""
+    actions_on_grid(p, prob, contract; Ns = 15, Nb = 15, smin = 0.025, smax = 7.0,
+                    bmin = 0.025, bmax = 1.0, Δb = 0.0, IM = 0, ID = 0)
+
+Optimal actions over a grid of savings - s̄ (`Ns` points from `smin` to `smax`) x
+biomass (`Nb` points from `bmin` to `bmax`), for a solvent fisher with Δ log stock
+`Δb` and mortality state `IM` (0 typical, 1 high). With relief loaded, `ID = 1`
+gives the policy while a disaster is declared (relief pending); without relief ID
+must be 0. Works with either contract
+(`parametric_contract`, or `index_contract` from `rebuild_model(...; contract = :index)`).
+With the index contract the premium depends only on the mortality state, so `IM`
+also sets the price of coverage.
+
+Returns `(s_grid, b_grid, κ, η, ϕ, w)`; each action matrix is indexed
+[savings, biomass]. `w` is the claim paid on the chosen coverage with average
+recruitment and a high mortality draw (see `optimal_actions`).
+"""
+function actions_on_grid(p, prob, contract::NamedTuple; Ns = 15, Nb = 15,
+                         smin = 0.025, smax = 7.0, bmin = 0.025, bmax = 1.0,
+                         Δb = 0.0, IM = 0, ID = 0)
+    disc = encode_state(0, ID, IM)
+    s_grid = range(smin, smax, length = Ns)
+    b_grid = range(bmin, bmax, length = Nb)
+    κ = zeros(Ns, Nb); η = zeros(Ns, Nb); ϕ = zeros(Ns, Nb); w = zeros(Ns, Nb)
+    for (i, s) in enumerate(s_grid), (j, b) in enumerate(b_grid)
+        κ[i,j], η[i,j], ϕ[i,j], w[i,j] = optimal_actions([disc, log(s), log(b), Δb], p, prob, contract)
+    end
+    return s_grid, b_grid, κ, η, ϕ, w
+end
