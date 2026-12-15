@@ -30,8 +30,8 @@ PROCS=20
 CASES=${CASES:-"ins_norel noins_rel noins_norel ins_rel"} # arms to submit
 
 START_ID=${START_ID:-1} # first trajectory id; set past the last existing id to add trajectories
-N_TOTAL=1000   # trajectories per arm (ids START_ID..START_ID+N_TOTAL-1)
-CHUNK=250     # trajectories per job
+N_TOTAL=2000   # trajectories per arm (ids START_ID..START_ID+N_TOTAL-1)
+CHUNK=500     # trajectories per job
 T=250          # years per trajectory (censoring horizon)
 if [[ " $EXTRA " == *" --quick "* ]]; then
   N_TOTAL=20; CHUNK=20; T=40   # one tiny job per arm
