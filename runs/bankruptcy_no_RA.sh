@@ -24,8 +24,8 @@ shift
 EXTRA="$@"
 PROCS=20
 
-N_TOTAL=5000   # trajectories per arm
-CHUNK=1000     # trajectories per job
+N_TOTAL=1000   # trajectories per arm
+CHUNK=250     # trajectories per job
 T=250          # years per trajectory (censoring horizon)
 if [[ " $EXTRA " == *" --quick "* ]]; then
   N_TOTAL=20; CHUNK=20; T=40   # one tiny job per arm

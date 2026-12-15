@@ -9,7 +9,7 @@
 ###   manuscript/bankruptcy_<analysis>_contrasts.csv  paired differences
 ###
 ### Usage (wherever the parts are; seconds, no model loaded):
-###   julia src/merge_bankruptcy_V2.jl [--analysis=variable_strike_no_RA]
+###   julia src/merge_bankruptcy_V2.jl [--analysis=variable_strike_no_RA | index_no_RA]
 ###         [--quick] [--B=2000] [--boot_seed=456] [--outdir=DIR]
 ###   --quick reads parts_quick/ and writes next to it, never to manuscript/.
 ###
@@ -27,7 +27,9 @@
 ###           continuity; compare with P_10 to see what the constant hazard
 ###           assumption does.
 ### Contrasts, per life history: insurance - neither, relief - neither,
-### insurance - relief, as differences in P_H and ratios of lambda.
+### insurance - relief, as differences in P_H and ratios of lambda. For an
+### index analysis: each contract design (ins_norel_q<pr>_<re>) - the
+### uninsured baseline (noins_norel_q1.0_1.0).
 ### 95% intervals: percentile bootstrap over trajectory ids, resampling an
 ### id in all arms at once, so the common random numbers are kept and the
 ### intervals on the contrasts are not inflated by shared variation.
@@ -92,10 +94,29 @@ function read_parts(dir)
     return arms
 end
 
+# Cases of one life history in table order: the fixed cases first, then any others
+# (the index designs, <case>_q<pr>_<re>, see run_bankruptcy.jl) sorted by name.
+function lh_cases(arms, lh)
+    present = [c for (l, c) in keys(arms) if l == lh]
+    return vcat([c for c in CASE_ORDER if c in present], sort(setdiff(present, CASE_ORDER)))
+end
+
+# Contrasts among `cases`: the fixed ones, plus for an index analysis every insured
+# design against the uninsured baseline (noins_norel_q..., one per analysis).
+function lh_contrasts(cases)
+    out = [(a, b) for (a, b) in CONTRASTS if a in cases && b in cases]
+    refs = filter(c -> startswith(c, "noins_norel_q"), cases)
+    length(refs) > 1 && error("more than one uninsured index baseline: $refs")
+    if length(refs) == 1
+        append!(out, [(c, refs[1]) for c in cases if startswith(c, "ins_norel_q")])
+    end
+    return out
+end
+
 # The arms of one life history, restricted to the ids present in every arm and
 # put in the same id order. Checks that they were run alike and started alike.
 function align_arms(arms, lh)
-    cases = [c for c in CASE_ORDER if haskey(arms, (lh, c))]
+    cases = lh_cases(arms, lh)
     ref = arms[(lh, cases[1])]
     for c in cases[2:end], k in ("seed", "T", "burnin", "savings", "analysis")
         arms[(lh, c)].meta[k] == ref.meta[k] ||
@@ -133,7 +154,7 @@ function lh_tables(lh, cases, ids, A, meta, B, boot_seed)
     T = parse(Int, meta["T"])
     Hs = filter(<=(T), HORIZONS)
     N = length(ids)
-    contrasts = [(a, b) for (a, b) in CONTRASTS if a in cases && b in cases]
+    contrasts = lh_contrasts(cases)
 
     est(c, idx) = (λ = hazard(A[c].t[idx], A[c].event[idx]),
                    P = [p_within(A[c].t[idx], A[c].event[idx], H) for H in Hs])
@@ -221,16 +242,16 @@ function main(args)
     o[:quick] && println("QUICK PARTS - plumbing check, not a result")
     H = any(r -> any(p -> first(p) == "P50", r), arm_rows) ? "P50" :
         any(r -> any(p -> first(p) == "P25", r), arm_rows) ? "P25" : "P10"
-    println(rpad("life history", 18), rpad("arm", 13), lpad("N", 6), lpad("events", 8),
+    println(rpad("life history", 18), rpad("arm", 24), lpad("N", 6), lpad("events", 8),
             lpad("P10", 26), lpad(H, 26), lpad("λ", 26))
     for r in arm_rows
-        println(rpad(getv(r, "lh"), 18), rpad(getv(r, "case"), 13), lpad(getv(r, "N"), 6),
+        println(rpad(getv(r, "lh"), 18), rpad(getv(r, "case"), 24), lpad(getv(r, "N"), 6),
                 lpad(getv(r, "events"), 8), lpad(ci(r, "P10"), 26), lpad(ci(r, H), 26), lpad(ci(r, "lambda"), 26))
     end
     println()
-    println(rpad("life history", 18), rpad("contrast", 26), lpad("ΔP10", 26), lpad("Δ" * H, 26), lpad("λ ratio", 26))
+    println(rpad("life history", 18), rpad("contrast", 46), lpad("ΔP10", 26), lpad("Δ" * H, 26), lpad("λ ratio", 26))
     for r in con_rows
-        println(rpad(getv(r, "lh"), 18), rpad(getv(r, "arm") * " - " * getv(r, "reference"), 26),
+        println(rpad(getv(r, "lh"), 18), rpad(getv(r, "arm") * " - " * getv(r, "reference"), 46),
                 lpad(ci(r, "P10_diff"), 26), lpad(ci(r, H * "_diff"), 26), lpad(ci(r, "lambda_ratio"), 26))
     end
     println("\nwrote ", stem, ".csv and ", stem, "_contrasts.csv")

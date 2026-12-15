@@ -41,6 +41,7 @@ include("state_encoding.jl")
 # η̄(log stock, Δ log stock, mortality state): the price of coverage ϕ = 1.
 function init(action_grid,state_grid,δ,p,X,index,strike; insurer = insurer_pars, Nmc = 20_000,
               vf_order = BSpline(Cubic(Line(OnGrid())))) # vf_order: see init in model.jl
+              
     p = add_insurer_parameters(p, insurer)
 
     # unpack grid and set grid for mortlatity and bankruptcy 

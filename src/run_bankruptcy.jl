@@ -10,9 +10,15 @@
 ###   LH    RA_short | RA_intermidiate | RA_long (parameters/V2/<LH>.jl)
 ###   case  ins_norel | noins_norel | noins_rel | ins_rel
 ###         (the solve in results/V2/<analysis>/<LH>_<case>/sol.jld2)
+###         Index analyses (index_RA, index_no_RA) take ins_norel or noins_norel
+###         and --design=<pr>_<re>; the solve is then
+###         results/V2/<analysis>/<LH>_<case>_q<pr>_<re>/sol.jld2 and the arm
+###         is called <case>_q<pr>_<re> in the part table
 ###
 ### Options:
 ###   --analysis=variable_strike_no_RA   the analysis the solve was run under
+###   --design=0.5_0.5  index analyses only: precision_recall of the contract,
+###                   spelled as in the solve's folder name (runs/index.sh)
 ###   --N=5000        trajectories in this job
 ###   --start=1       first trajectory id; the job runs ids start:start+N-1.
 ###                   Ids, not jobs, define the pairing, so an arm can be split
@@ -39,11 +45,11 @@ Pkg.activate(joinpath(@__DIR__, ".."))
 #####################################################################
 ### Arguments
 #####################################################################
-const USAGE = "usage: julia src/run_bankruptcy.jl <LH> <case> [--analysis= --N= --start= --T= --burnin= --seed= --savings= --Nkappa= --Neta= --Nquad= --quick]"
+const USAGE = "usage: julia src/run_bankruptcy.jl <LH> <case> [--analysis= --design= --N= --start= --T= --burnin= --seed= --savings= --Nkappa= --Neta= --Nquad= --quick]"
 
 function parse_bankruptcy_args(args)
     pos = String[]
-    opts = Dict{Symbol,Any}(:analysis => "variable_strike_no_RA", :N => 5000, :start => 1,
+    opts = Dict{Symbol,Any}(:analysis => "variable_strike_no_RA", :design => "", :N => 5000, :start => 1,
                             :T => 250, :burnin => 250, :seed => 123, :savings => 0.0,
                             :Nkappa => 20, :Neta => 15, :Nquad => 10, :quick => false)
     ints = (:N, :start, :T, :burnin, :seed, :Nkappa, :Neta, :Nquad)
@@ -74,17 +80,33 @@ end
 const LH, CASE, OPTS = parse_bankruptcy_args(ARGS)
 const INSURANCE = startswith(CASE, "ins_")
 const WITH_RELIEF = endswith(CASE, "_rel")
-startswith(OPTS[:analysis], "index") && error("index analyses are handled by index_model/analysis/run_bankruptcy.jl")
+const IS_INDEX = startswith(OPTS[:analysis], "index")
+if IS_INDEX
+    WITH_RELIEF && error("relief is not available with the index contract")
+    m = match(r"^([0-9.]+)_([0-9.]+)$", OPTS[:design])
+    m === nothing && error("index analysis $(OPTS[:analysis]) needs --design=<pr>_<re>, e.g. --design=0.5_0.5\n$USAGE")
+    const DESIGN = (String(m[1]), String(m[2])) # kept as strings: they name the solve's folder
+else
+    isempty(OPTS[:design]) || error("--design is only for index analyses")
+end
+# the arm: names the solve's folder (results/V2/<analysis>/<LH>_<ARM>), the part table
+# and the `case` column the merge pairs on
+const ARM = IS_INDEX ? "$(CASE)_q$(DESIGN[1])_$(DESIGN[2])" : CASE
 
 #####################################################################
 ### Model and parameters (as in run_scenario.jl)
 #####################################################################
-include(joinpath(@__DIR__, WITH_RELIEF ? "model_with_relief.jl" : "model.jl"))
+include(joinpath(@__DIR__, IS_INDEX ? "model_index.jl" :
+                           WITH_RELIEF ? "model_with_relief.jl" : "model.jl"))
 include(joinpath(@__DIR__, "scenario_setup.jl")) # state_grids, action_grids
 analysis = OPTS[:analysis]  # read by parameters/V2/<LH>.jl
-analysis_args = String[]
+analysis_args = IS_INDEX ? collect(DESIGN) : String[] # index analyses read pr, re from these
 include(joinpath(@__DIR__, "../parameters/V2/$LH.jl"))
 include(joinpath(@__DIR__, "../parameters/V2/insurer_capital_model.jl"))
+if IS_INDEX
+    # as run_scenario.jl: append the joint (mortality, payout) chain p.T_joint
+    p = set_index_T(p; pr = index_pr, re = index_re)
+end
 if WITH_RELIEF
     include(joinpath(@__DIR__, "../parameters/V2/disaster_relief.jl")) # pR
     p = ComponentArray(merge(NamedTuple(p), (pR = pR,)))
@@ -96,14 +118,15 @@ include(joinpath(@__DIR__, "bankruptcy_V2.jl"))
 #####################################################################
 function main()
     root = normpath(joinpath(@__DIR__, ".."))
-    sol = joinpath(root, "results", "V2", OPTS[:analysis], "$(LH)_$(CASE)", "sol.jld2")
+    sol = joinpath(root, "results", "V2", OPTS[:analysis], "$(LH)_$(ARM)", "sol.jld2")
     out = joinpath(root, "results", "V2", "bankruptcy", OPTS[:analysis],
-                   OPTS[:quick] ? "parts_quick" : "parts", "$(LH)_$(CASE)_$(OPTS[:start]).csv")
+                   OPTS[:quick] ? "parts_quick" : "parts", "$(LH)_$(ARM)_$(OPTS[:start]).csv")
     isfile(sol) || error("no solution at $sol")
 
     println("="^70)
-    println("bankruptcy: analysis $(OPTS[:analysis]), $LH, $CASE ",
-            "(insurance = $INSURANCE, relief = $WITH_RELIEF)")
+    println("bankruptcy: analysis $(OPTS[:analysis]), $LH, $ARM ",
+            "(insurance = $INSURANCE, relief = $WITH_RELIEF",
+            IS_INDEX ? ", index contract pr = $index_pr, re = $index_re)" : ")")
     println("trajectories $(OPTS[:start]):$(OPTS[:start]+OPTS[:N]-1), T = $(OPTS[:T]), ",
             "burnin = $(OPTS[:burnin]), seed = $(OPTS[:seed]), savings = $(OPTS[:savings])")
     println("grids Nκ = $(OPTS[:Nkappa]), Nη = $(OPTS[:Neta]), Nquad = $(OPTS[:Nquad]); threads $(Threads.nthreads())")
@@ -115,14 +138,20 @@ function main()
     # The state grid sizes only shape the premium interpolation here (the value
     # function, grids included, comes from the file); they are those of
     # runs/variable_strike_no_RA.sh, and the check below catches a mismatch.
-    X, _ = WITH_RELIEF ? init_ranom_variables_relief(p; Nquad = OPTS[:Nquad]) :
+    # (the index model's quadrature nodes come from the joint chain, as in run_scenario.jl)
+    X, _ = IS_INDEX    ? init_ranom_variables(p; Nquad = OPTS[:Nquad], T = p.T_joint) :
+           WITH_RELIEF ? init_ranom_variables_relief(p; Nquad = OPTS[:Nquad]) :
                          init_ranom_variables(p; Nquad = OPTS[:Nquad])
     state_grid  = state_grids(LH, 20, 15, 10)
     action_grid = action_grids(OPTS[:Nkappa], OPTS[:Neta], η_max, INSURANCE)
-    strike   = make_strike(strike_type)
-    index_fn = (s, X) -> exp(s[1]) + X[1]
     t0 = time()
-    prob, _ = init(action_grid, state_grid, p.δ, p, X, index_fn, strike)
+    if IS_INDEX
+        prob, _ = init(action_grid, state_grid, p.δ, p, X)
+    else
+        strike   = make_strike(strike_type)
+        index_fn = (s, X) -> exp(s[1]) + X[1]
+        prob, _ = init(action_grid, state_grid, p.δ, p, X, index_fn, strike)
+    end
     built = size(prob.V.states)
     load_solution(prob, sol)
     size(prob.V.states) == built || error("the solution's state grid $(size(prob.V.states)) is not the " *
@@ -136,7 +165,7 @@ function main()
                        seed = OPTS[:seed], savings = OPTS[:savings])
     minutes = (time() - t0) / 60
 
-    meta = (analysis = OPTS[:analysis], lh = LH, case = CASE, seed = OPTS[:seed],
+    meta = (analysis = OPTS[:analysis], lh = LH, case = ARM, seed = OPTS[:seed],
             T = OPTS[:T], burnin = OPTS[:burnin], savings = OPTS[:savings],
             Nkappa = OPTS[:Nkappa], Neta = OPTS[:Neta], Nquad = OPTS[:Nquad])
     write_part(out, res, meta)
