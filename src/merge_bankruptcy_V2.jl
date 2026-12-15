@@ -27,7 +27,7 @@
 ###           continuity; compare with P_10 to see what the constant hazard
 ###           assumption does.
 ### Contrasts, per life history: insurance - neither, relief - neither,
-### insurance - relief, as differences in P_H and ratios of lambda. For an
+### insurance - relief, insurance + relief - neither, as differences in P_H and ratios of lambda. For an
 ### index analysis: each contract design (ins_norel_q<pr>_<re>) - the
 ### uninsured baseline (noins_norel_q1.0_1.0).
 ### 95% intervals: percentile bootstrap over trajectory ids, resampling an
@@ -41,7 +41,8 @@ using Random, Statistics, Printf
 
 const ROOT = normpath(joinpath(@__DIR__, ".."))
 const CASE_ORDER = ["ins_norel", "noins_rel", "noins_norel", "ins_rel"]
-const CONTRASTS = [("ins_norel", "noins_norel"), ("noins_rel", "noins_norel"), ("ins_norel", "noins_rel")]
+const CONTRASTS = [("ins_norel", "noins_norel"), ("noins_rel", "noins_norel"), ("ins_norel", "noins_rel"),
+                   ("ins_rel", "noins_norel")]
 const META = ["analysis", "lh", "case", "seed", "T", "burnin", "savings", "Nkappa", "Neta", "Nquad"]
 const HORIZONS = [10, 25, 50, 100]
 
