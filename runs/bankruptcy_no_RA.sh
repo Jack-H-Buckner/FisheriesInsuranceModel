@@ -9,6 +9,9 @@
 #   bash runs/bankruptcy_no_RA.sh [node] [extra run_bankruptcy.jl options]
 #   bash runs/bankruptcy_no_RA.sh kawashiro05 --quick     # plumbing check first, ~3 min per job
 #   CASES=ins_rel bash runs/bankruptcy_no_RA.sh kawashiro05   # only some arms (default: all four)
+#   START_ID=1001 bash runs/bankruptcy_no_RA.sh kawashiro05   # add ids 1001..2000 to an existing run
+#     (keep the seed and every other setting the same: the merge pools parts by id and
+#      refuses chunks run with different settings; extend all arms or the new ids are dropped)
 # then, wherever the parts are:
 #   julia src/merge_bankruptcy_V2.jl            (add --quick after a --quick run)
 #
@@ -26,7 +29,8 @@ EXTRA="$@"
 PROCS=20
 CASES=${CASES:-"ins_norel noins_rel noins_norel ins_rel"} # arms to submit
 
-N_TOTAL=1000   # trajectories per arm
+START_ID=${START_ID:-1} # first trajectory id; set past the last existing id to add trajectories
+N_TOTAL=1000   # trajectories per arm (ids START_ID..START_ID+N_TOTAL-1)
 CHUNK=250     # trajectories per job
 T=250          # years per trajectory (censoring horizon)
 if [[ " $EXTRA " == *" --quick "* ]]; then
@@ -40,7 +44,7 @@ NQUAD=10
 
 for lh in RA_short RA_intermidiate RA_long; do
   for case in $CASES; do
-    for ((start = 1; start <= N_TOTAL; start += CHUNK)); do
+    for ((start = START_ID; start < START_ID + N_TOTAL; start += CHUNK)); do
       hqsub -P $PROCS "julia --threads=$PROCS ${DIRPATH}FisheriesInsuranceModel/src/run_bankruptcy.jl $lh $case --analysis=$ANALYSIS --start=$start --N=$CHUNK --T=$T --Nkappa=$NKAPPA --Neta=$NETA --Nquad=$NQUAD $EXTRA" \
         -r bankruptcy-$lh-$case-$start-StdOut -q ceoas@$NODE
     done
