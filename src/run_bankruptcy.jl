@@ -13,12 +13,18 @@
 ###         Index analyses (index_RA, index_no_RA) take ins_norel or noins_norel
 ###         and --design=<pr>_<re>; the solve is then
 ###         results/V2/<analysis>/<LH>_<case>_q<pr>_<re>/sol.jld2 and the arm
-###         is called <case>_q<pr>_<re> in the part table
+###         is called <case>_q<pr>_<re> in the part table.
+###         Sweep analyses (mortality_prob_no_RA, mortality_severity_no_RA, ...)
+###         take --design=<v>, the sweep value: the solve is then
+###         results/V2/<analysis>/<LH>_<case>_q<v>/sol.jld2, the value is passed to
+###         the analysis file as `analysis_args`, and the arm is <case>_q<v>
 ###
 ### Options:
 ###   --analysis=variable_strike_no_RA   the analysis the solve was run under
-###   --design=0.5_0.5  index analyses only: precision_recall of the contract,
-###                   spelled as in the solve's folder name (runs/index.sh)
+###   --design=0.5_0.5  the solve's analysis arguments, spelled as in its folder
+###                   name after "_q" and joined by "_": precision_recall of an
+###                   index contract (runs/index.sh), or the sweep value of a
+###                   sweep analysis, e.g. --design=0.05 (runs/mortality_prob.sh)
 ###   --N=5000        trajectories in this job
 ###   --start=1       first trajectory id; the job runs ids start:start+N-1.
 ###                   Ids, not jobs, define the pairing, so an arm can be split
@@ -87,11 +93,12 @@ if IS_INDEX
     m === nothing && error("index analysis $(OPTS[:analysis]) needs --design=<pr>_<re>, e.g. --design=0.5_0.5\n$USAGE")
     const DESIGN = (String(m[1]), String(m[2])) # kept as strings: they name the solve's folder
 else
-    isempty(OPTS[:design]) || error("--design is only for index analyses")
+    # sweep analyses: the solve's analysis arguments (empty for e.g. variable_strike_no_RA)
+    const DESIGN = isempty(OPTS[:design]) ? String[] : String.(split(OPTS[:design], "_"))
 end
 # the arm: names the solve's folder (results/V2/<analysis>/<LH>_<ARM>), the part table
 # and the `case` column the merge pairs on
-const ARM = IS_INDEX ? "$(CASE)_q$(DESIGN[1])_$(DESIGN[2])" : CASE
+const ARM = isempty(DESIGN) ? CASE : "$(CASE)_q$(join(DESIGN, "_"))"
 
 #####################################################################
 ### Model and parameters (as in run_scenario.jl)
@@ -100,7 +107,7 @@ include(joinpath(@__DIR__, IS_INDEX ? "model_index.jl" :
                            WITH_RELIEF ? "model_with_relief.jl" : "model.jl"))
 include(joinpath(@__DIR__, "scenario_setup.jl")) # state_grids, action_grids
 analysis = OPTS[:analysis]  # read by parameters/V2/<LH>.jl
-analysis_args = IS_INDEX ? collect(DESIGN) : String[] # index analyses read pr, re from these
+analysis_args = collect(String, DESIGN) # index analyses read pr, re from these; sweeps their value
 include(joinpath(@__DIR__, "../parameters/V2/$LH.jl"))
 include(joinpath(@__DIR__, "../parameters/V2/insurer_capital_model.jl"))
 if IS_INDEX

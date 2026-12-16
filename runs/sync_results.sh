@@ -18,11 +18,14 @@ dirs_for() {
   case $1 in
     bankruptcy_no_RA)      echo "bankruptcy/variable_strike_no_RA" ;;
     bankruptcy_index)      echo "bankruptcy/index_no_RA" ;;
+    bankruptcy_mortality)  echo "bankruptcy/mortality_prob_no_RA bankruptcy/mortality_severity_no_RA bankruptcy/mortality_persistence_no_RA" ;;
     borrowing_rate)        echo "borrowing_rate_RA borrowing_rate_no_RA" ;;
     fixed_strike)          echo "fixed_strike" ;;
     index)                 echo "index_RA index_no_RA" ;;
     limit_ref)             echo "limit_ref_RA limit_ref_no_RA" ;;
     mortality_prob)        echo "mortality_prob_RA mortality_prob_no_RA" ;;
+    mortality_severity)    echo "mortality_severity_RA mortality_severity_no_RA" ;;
+    mortality_persistence) echo "mortality_persistence_RA mortality_persistence_no_RA" ;;
     spline_order)          echo "spline_RA spline_no_RA" ;;
     variable_strike)       echo "variable_strike" ;;
     variable_strike_no_RA) echo "variable_strike_no_RA" ;;
@@ -31,7 +34,7 @@ dirs_for() {
     *) echo "unknown run '$1'" >&2; return 1 ;;
   esac
 }
-ALL="bankruptcy_no_RA bankruptcy_index borrowing_rate fixed_strike index limit_ref mortality_prob spline_order variable_strike variable_strike_no_RA"
+ALL="bankruptcy_no_RA bankruptcy_index bankruptcy_mortality borrowing_rate fixed_strike index limit_ref mortality_prob mortality_severity mortality_persistence spline_order variable_strike variable_strike_no_RA"
 
 if [ $# -eq 0 ]; then
   echo "usage: bash runs/sync_results.sh <run>... | all   (runs: $ALL)" >&2
@@ -55,6 +58,10 @@ for run in "$@"; do
     echo "   then merge locally:  julia src/merge_bankruptcy_V2.jl"
   elif [ "$run" == "bankruptcy_index" ]; then
     echo "   then merge locally:  julia src/merge_bankruptcy_V2.jl --analysis=index_no_RA"
+  elif [ "$run" == "bankruptcy_mortality" ]; then
+    for a in mortality_prob_no_RA mortality_severity_no_RA mortality_persistence_no_RA; do
+      echo "   then merge locally:  julia src/merge_bankruptcy_V2.jl --analysis=$a"
+    done
   fi
 done
 exit $status

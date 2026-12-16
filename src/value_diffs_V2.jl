@@ -183,7 +183,7 @@ end
 ### Which arms to compare
 #####################################################################
 
-# (arm, reference); the same contrasts as merge_bankruptcy_V2.jl, plus ins_rel - noins_rel
+# (arm, reference); a subset of the contrasts in merge_bankruptcy_V2.jl
 const VALUE_DIFF_CONTRASTS = [("ins_norel", "noins_norel"), ("ins_rel", "noins_rel"),
                               ("noins_rel", "noins_norel"), ("ins_norel", "noins_rel")]
 # without insurance every index design solves the same problem: one baseline (runs/index.sh)

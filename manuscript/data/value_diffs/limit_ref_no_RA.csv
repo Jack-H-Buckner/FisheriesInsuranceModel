@@ -1,0 +1,16 @@
+analysis,lh,q,arm,reference,headroom,savings,CE_arm,CE_ref,pct_gain,frac_out_of_grid,pending_relief_share,pR,gamma,delta,T,burnin,seed
+limit_ref_no_RA,RA_intermidiate,0.05,ins_norel,noins_norel,0.25,-1.75,0.523643,0.521215,0.465855,0.008,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.05,ins_norel,noins_norel,0.5,-1.5,0.554151,0.551741,0.436815,0.008,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.05,ins_norel,noins_norel,1,-1,0.605802,0.603862,0.321321,0.008,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.05,ins_norel,noins_norel,2,0,0.689711,0.688751,0.139384,0.008,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.05,ins_norel,noins_norel,3.5,1.5,0.799795,0.799003,0.0991295,0.008,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.1,ins_norel,noins_norel,0.25,-1.75,0.524775,0.522347,0.464758,0.0085,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.1,ins_norel,noins_norel,0.5,-1.5,0.554129,0.551732,0.434522,0.0085,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.1,ins_norel,noins_norel,1,-1,0.604999,0.60307,0.319867,0.0085,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.1,ins_norel,noins_norel,2,0,0.688812,0.687839,0.141451,0.0085,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.1,ins_norel,noins_norel,3.5,1.5,0.798914,0.798107,0.101081,0.0085,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.2,ins_norel,noins_norel,0.25,-1.75,0.5059,0.503229,0.530711,0.009,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.2,ins_norel,noins_norel,0.5,-1.5,0.543623,0.540888,0.505678,0.009,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.2,ins_norel,noins_norel,1,-1,0.595146,0.592686,0.414926,0.009,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.2,ins_norel,noins_norel,2,0,0.680777,0.679367,0.207554,0.009,0.0507588,0.263158,0,0.93,2500,500,123
+limit_ref_no_RA,RA_intermidiate,0.2,ins_norel,noins_norel,3.5,1.5,0.791732,0.790512,0.154319,0.009,0.0507588,0.263158,0,0.93,2500,500,123

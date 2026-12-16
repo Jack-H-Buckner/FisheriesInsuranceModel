@@ -1,6 +1,8 @@
 .DS_Store
 .claude
-figures/
+# any folder named figures (as before); the top-level figure scripts are tracked
+**/figures/*
+!/figures/*.jl
 results/
 results_index/
 # One part table per HPC job; merge_bankruptcy.jl combines them into
@@ -11,3 +13,5 @@ manuscript_index/parts/
 *.png
 # Julia environment resolution; differs between machines
 Manifest*.toml
+# manuscript figures: vector PDFs tracked (PNGs stay ignored by *.png)
+!manuscript/figures/*.pdf

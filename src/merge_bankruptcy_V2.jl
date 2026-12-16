@@ -9,7 +9,7 @@
 ###   manuscript/bankruptcy_<analysis>_contrasts.csv  paired differences
 ###
 ### Usage (wherever the parts are; seconds, no model loaded):
-###   julia src/merge_bankruptcy_V2.jl [--analysis=variable_strike_no_RA | index_no_RA]
+###   julia src/merge_bankruptcy_V2.jl [--analysis=variable_strike_no_RA | index_no_RA | mortality_prob_no_RA | ...]
 ###         [--quick] [--B=2000] [--boot_seed=456] [--outdir=DIR]
 ###   --quick reads parts_quick/ and writes next to it, never to manuscript/.
 ###
@@ -27,9 +27,17 @@
 ###           continuity; compare with P_10 to see what the constant hazard
 ###           assumption does.
 ### Contrasts, per life history: insurance - neither, relief - neither,
-### insurance - relief, insurance + relief - neither, as differences in P_H and ratios of lambda. For an
+### insurance - relief, insurance + relief - neither, insurance + relief -
+### relief (the value of insurance when relief is also available), as
+### differences in P_H and ratios of lambda. For an
 ### index analysis: each contract design (ins_norel_q<pr>_<re>) - the
 ### uninsured baseline (noins_norel_q1.0_1.0).
+### Sweep analyses (mortality_prob_no_RA, mortality_severity_no_RA,
+### mortality_persistence_no_RA, ...; arms <case>_q<v>, run_bankruptcy.jl
+### --design=<v>): each sweep value is its own group, since its stock and
+### mortality paths differ from the other values'. The arms of one value
+### are paired, the contrasts above are taken within it (e.g.
+### ins_norel_q<v> - noins_norel_q<v>), and both tables get a `q` column.
 ### 95% intervals: percentile bootstrap over trajectory ids, resampling an
 ### id in all arms at once, so the common random numbers are kept and the
 ### intervals on the contrasts are not inflated by shared variation.
@@ -42,7 +50,7 @@ using Random, Statistics, Printf
 const ROOT = normpath(joinpath(@__DIR__, ".."))
 const CASE_ORDER = ["ins_norel", "noins_rel", "noins_norel", "ins_rel"]
 const CONTRASTS = [("ins_norel", "noins_norel"), ("noins_rel", "noins_norel"), ("ins_norel", "noins_rel"),
-                   ("ins_rel", "noins_norel")]
+                   ("ins_rel", "noins_norel"), ("ins_rel", "noins_rel")]
 const META = ["analysis", "lh", "case", "seed", "T", "burnin", "savings", "Nkappa", "Neta", "Nquad"]
 const HORIZONS = [10, 25, 50, 100]
 
@@ -95,17 +103,29 @@ function read_parts(dir)
     return arms
 end
 
-# Cases of one life history in table order: the fixed cases first, then any others
-# (the index designs, <case>_q<pr>_<re>, see run_bankruptcy.jl) sorted by name.
-function lh_cases(arms, lh)
-    present = [c for (l, c) in keys(arms) if l == lh]
-    return vcat([c for c in CASE_ORDER if c in present], sort(setdiff(present, CASE_ORDER)))
+# Sweep value of an arm of a sweep analysis: "<case>_q<v>" -> "_q<v>"; "" for an arm
+# without one and for every arm of an index analysis (its designs share one group).
+function sweep_suffix(case, is_index)
+    is_index && return ""
+    m = match(r"^(?:ins|noins)_(?:rel|norel)(_q.+)$", case)
+    return m === nothing ? "" : String(m[1])
 end
 
-# Contrasts among `cases`: the fixed ones, plus for an index analysis every insured
-# design against the uninsured baseline (noins_norel_q..., one per analysis).
-function lh_contrasts(cases)
-    out = [(a, b) for (a, b) in CONTRASTS if a in cases && b in cases]
+# Cases of one life history in table order: the fixed cases (with the group's sweep
+# suffix `sfx`) first, then any others (the index designs, <case>_q<pr>_<re>, see
+# run_bankruptcy.jl) sorted by name.
+function lh_cases(arms, lh; sfx = "")
+    present = [c for (l, c) in keys(arms) if l == lh]
+    fixed = [c * sfx for c in CASE_ORDER if c * sfx in present]
+    return vcat(fixed, sort(setdiff(present, fixed)))
+end
+
+# Contrasts among `cases`: the fixed ones (within the sweep value `sfx`), plus for an
+# index analysis every insured design against the uninsured baseline (noins_norel_q...,
+# one per analysis).
+function lh_contrasts(cases; sfx = "")
+    out = [(a * sfx, b * sfx) for (a, b) in CONTRASTS if a * sfx in cases && b * sfx in cases]
+    isempty(sfx) || return out
     refs = filter(c -> startswith(c, "noins_norel_q"), cases)
     length(refs) > 1 && error("more than one uninsured index baseline: $refs")
     if length(refs) == 1
@@ -116,8 +136,8 @@ end
 
 # The arms of one life history, restricted to the ids present in every arm and
 # put in the same id order. Checks that they were run alike and started alike.
-function align_arms(arms, lh)
-    cases = lh_cases(arms, lh)
+function align_arms(arms, lh; sfx = "")
+    cases = lh_cases(arms, lh; sfx = sfx)
     ref = arms[(lh, cases[1])]
     for c in cases[2:end], k in ("seed", "T", "burnin", "savings", "analysis")
         arms[(lh, c)].meta[k] == ref.meta[k] ||
@@ -151,11 +171,13 @@ hazard(t, ev) = sum(t) > 0 ? sum(ev) / sum(t) : NaN
 p_within(t, ev, H) = mean(ev .& (t .<= H))
 qci(v) = (u = filter(isfinite, v); isempty(u) ? (NaN, NaN) : Tuple(quantile(u, [0.025, 0.975])))
 
-function lh_tables(lh, cases, ids, A, meta, B, boot_seed)
+function lh_tables(lh, cases, ids, A, meta, B, boot_seed; sfx = "")
     T = parse(Int, meta["T"])
     Hs = filter(<=(T), HORIZONS)
     N = length(ids)
-    contrasts = lh_contrasts(cases)
+    contrasts = lh_contrasts(cases; sfx = sfx)
+    # sweep analyses only: the sweep value, so the tables of other analyses are unchanged
+    qcol = isempty(sfx) ? Pair{String,Any}[] : Pair{String,Any}["q" => sfx[3:end]]
 
     est(c, idx) = (λ = hazard(A[c].t[idx], A[c].event[idx]),
                    P = [p_within(A[c].t[idx], A[c].event[idx], H) for H in Hs])
@@ -173,7 +195,7 @@ function lh_tables(lh, cases, ids, A, meta, B, boot_seed)
 
     arm_rows = map(cases) do c
         λ = point[c].λ; λlo, λhi = qci(bλ[c])
-        row = Pair{String,Any}["analysis" => meta["analysis"], "lh" => lh, "case" => c, "N" => N,
+        row = Pair{String,Any}["analysis" => meta["analysis"], "lh" => lh, qcol..., "case" => c, "N" => N,
                "events" => count(A[c].event), "exposure" => sum(A[c].t),
                "lambda" => λ, "lambda_lo" => λlo, "lambda_hi" => λhi,
                "P10_hazard" => 1 - exp(-10λ), "P10_hazard_lo" => 1 - exp(-10λlo), "P10_hazard_hi" => 1 - exp(-10λhi)]
@@ -189,7 +211,7 @@ function lh_tables(lh, cases, ids, A, meta, B, boot_seed)
     contrast_rows = map(contrasts) do (a, b)
         r = point[a].λ / point[b].λ
         rlo, rhi = qci(log.(bλ[a] ./ bλ[b])) # 0 events in a resample -> non finite, dropped
-        row = Pair{String,Any}["analysis" => meta["analysis"], "lh" => lh, "arm" => a, "reference" => b, "N" => N,
+        row = Pair{String,Any}["analysis" => meta["analysis"], "lh" => lh, qcol..., "arm" => a, "reference" => b, "N" => N,
                "lambda_ratio" => r, "lambda_ratio_lo" => exp(rlo), "lambda_ratio_hi" => exp(rhi)]
         for (j, H) in enumerate(Hs)
             lo, hi = qci(bP[a][:, j] .- bP[b][:, j])
@@ -230,10 +252,16 @@ function main(args)
     outdir = o[:outdir] !== nothing ? o[:outdir] : o[:quick] ? base : joinpath(ROOT, "manuscript")
     stem = joinpath(outdir, "bankruptcy_" * o[:analysis] * (o[:quick] ? "_quick" : ""))
 
+    # groups whose arms are paired: one per life history, and per sweep value in a sweep
+    # analysis (its values have different stock and mortality paths, so cannot be paired)
+    is_index = startswith(o[:analysis], "index")
+    groups = sort(unique([(lh, sweep_suffix(c, is_index)) for (lh, c) in keys(arms)]);
+                  by = g -> (g[1], something(tryparse(Float64, replace(g[2], r"^_q" => "")), -Inf), g[2]))
     arm_rows = Any[]; con_rows = Any[]
-    for lh in sort(unique(first.(collect(keys(arms)))))
-        cases, ids, A, meta = align_arms(arms, lh)
-        a, c = lh_tables(lh, cases, ids, A, meta, o[:B], o[:boot_seed])
+    for (lh, sfx) in groups
+        garms = filter(kv -> kv[1][1] == lh && sweep_suffix(kv[1][2], is_index) == sfx, arms)
+        cases, ids, A, meta = align_arms(garms, lh; sfx = sfx)
+        a, c = lh_tables(lh, cases, ids, A, meta, o[:B], o[:boot_seed]; sfx = sfx)
         append!(arm_rows, a); append!(con_rows, c)
     end
     mkpath(outdir)
