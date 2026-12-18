@@ -112,6 +112,11 @@ const COMPOSITE_SETS = [
         ("Risk averse",  "life_history_RA"),
         ("Risk neutral", "life_history_no_RA"),
     ]),
+    # borrowing rate kb in the columns instead of life history (intermediate life history)
+    (name = "borrowing_rate_composite", rows = [
+        ("Risk averse",  "borrowing_rate_RA"),
+        ("Risk neutral", "borrowing_rate_no_RA"),
+    ]),
     (name = "life_history_composite_rel", rows = [
         ("Risk averse",  "life_history_RA_rel"),
         ("Risk neutral", "life_history_no_RA_rel"),

@@ -4,9 +4,19 @@
 ###
 ###   fig_bankruptcy_P25(dir)     code cell 1  P(bankrupt within 25 yr) by life history and policy
 ###   fig_hazard_reduction(dir)   code cell 2  % reduction in bankruptcy hazard, ins_rel vs noins_rel
+###   fig_P25_reduction(dir)      as fig_hazard_reduction: % reduction in P25, insurance vs nothing
+###   fig_mortality_P25_reduction(dir)  SI: the same across the mortality sweeps (ins_norel vs noins_norel)
+###   fig_P25_ins_added_to_relief(dir), fig_P100_...  %-point reduction in P25 / P100 from adding
+###                                            insurance to relief (relief only - relief + insurance)
 ###   fig_ce_gain(dir)            code cell 4  % increase in CE over no insurance, by policy:
 ###                                            (a) risk averse, (b) no risk aversion (bankruptcy only)
 ###   fig_sensitivity(dir)        code cell 5  four panel sensitivity of the value of insurance
+###   fig_mortality_sensitivity(dir)  SI: the same, across the frequency, severity and
+###                                            persistence of high mortality events
+###   fig_mortality_hazard_reduction(dir)  SI: % reduction in bankruptcy hazard from insurance
+###                                            across the same three sweeps (no risk aversion)
+###   fig_mortality_bankruptcy_P25(dir)  SI: P(bankrupt within 25 yr), insurance vs nothing,
+###                                            across the same three sweeps (no risk aversion)
 ###   fig_index_f1(dir)           code cell 6  value / bankruptcy of index insurance vs F1
 ###
 ### `dir` holds the input CSVs (manuscript/data by default):
@@ -76,6 +86,64 @@ function fig_hazard_reduction(dir = VD_DATA_DIR)
                xlab = "Life history", ylab = "% reduction in annual\nbankruptcy hazard",
                titlefontsize = 16, guidefontsize = 14, tickfontsize = 12, legendfontsize = 11)
 end
+
+#####################################################################
+### As fig_hazard_reduction, with the % reduction in P(bankrupt within 25 yr)
+### from the uninsured level, 100 (1 - P25_ins / P25_noins), for insurance
+### only vs nothing (ins_norel vs noins_norel, no risk aversion)
+#####################################################################
+# rows of a contrasts table => reduction in P(bankrupt within 25 yr), %-points, with
+# 95% interval half widths: the diff's upper end gives the lower error bar
+P25_reduction(d) = (y = -100 .* d.P25_diff, lo = 100 .* (d.P25_diff_hi .- d.P25_diff),
+                    hi = 100 .* (d.P25_diff .- d.P25_diff_lo))
+const P25_REDUCTION_YLAB = "%-point reduction in\nP(bankrupt within 25 yr)"
+# the same as a % of the reference level: P25_ratio (src/merge_bankruptcy_V2.jl,
+# bootstrap interval on the log ratio)
+P25_pct_reduction(d) = (y = 100 .* (1 .- d.P25_ratio), lo = 100 .* (d.P25_ratio_hi .- d.P25_ratio),
+                        hi = 100 .* (d.P25_ratio .- d.P25_ratio_lo))
+
+function fig_P25_reduction(dir = VD_DATA_DIR)
+    df = CSV.read(joinpath(dir, "bankruptcy_variable_strike_no_RA_contrasts.csv"), DataFrame)
+    # insurance only vs nothing (the Insurance and Nothing bars of fig_bankruptcy_P25);
+    # unlike fig_hazard_reduction, which compares ins_rel vs noins_rel
+    d = df[(df.arm .== "ins_norel") .& (df.reference .== "noins_norel"), :]
+    d = d[indexin(LH_ORDER, d.lh), :]
+    r = P25_pct_reduction(d)
+    return bar(1:length(LH_ORDER), r.y; yerr = (r.lo, r.hi), bar_width = 0.7, color = :steelblue,
+               linecolor = :black, label = "",
+               xticks = (1:length(LH_ORDER), [LH_LABELS[l] for l in LH_ORDER]),
+               xlims = (0.5, length(LH_ORDER) + 0.5),
+               ylims = (min(0.0, 1.08 * minimum(r.y .- r.lo)), 1.08 * maximum(r.y .+ r.hi)),
+               xlab = "Life history", ylab = "% reduction in P(bankrupt\nwithin 25 yr)",
+               titlefontsize = 16, guidefontsize = 14, tickfontsize = 12, legendfontsize = 11)
+end
+
+#####################################################################
+### Reduction in P(bankrupt within H yr) from adding insurance to relief:
+### relief only minus relief + insurance (noins_rel - ins_rel, no risk
+### aversion), %-points, i.e. the purple - green bars of fig_bankruptcy_P25.
+### Style of fig_hazard_reduction, which uses the same contrast.
+### H = 10, 25, 50 or 100 (the P<H>_diff columns of the contrasts table).
+#####################################################################
+function fig_P_ins_added_to_relief(dir = VD_DATA_DIR; H = 25)
+    df = CSV.read(joinpath(dir, "bankruptcy_variable_strike_no_RA_contrasts.csv"), DataFrame)
+    d = df[(df.arm .== "ins_rel") .& (df.reference .== "noins_rel"), :]
+    d = d[indexin(LH_ORDER, d.lh), :]
+    diff, dlo, dhi = d[!, "P$(H)_diff"], d[!, "P$(H)_diff_lo"], d[!, "P$(H)_diff_hi"]
+    # reduction = -diff, so the diff's upper end gives the lower error bar
+    y = -100 .* diff
+    lo, hi = 100 .* (dhi .- diff), 100 .* (diff .- dlo)
+    return bar(1:length(LH_ORDER), y; yerr = (lo, hi), bar_width = 0.7, color = :steelblue,
+               linecolor = :black, label = "",
+               xticks = (1:length(LH_ORDER), [LH_LABELS[l] for l in LH_ORDER]),
+               xlims = (0.5, length(LH_ORDER) + 0.5),
+               ylims = (min(0.0, 1.08 * minimum(y .- lo)), 1.08 * maximum(y .+ hi)),
+               xlab = "Life history",
+               ylab = "%-point reduction in\nP(bankrupt within $H yr)",
+               left_margin = 4Plots.mm, titlefontsize = 16, guidefontsize = 14, tickfontsize = 12, legendfontsize = 11)
+end
+fig_P25_ins_added_to_relief(dir = VD_DATA_DIR)  = fig_P_ins_added_to_relief(dir; H = 25)
+fig_P100_ins_added_to_relief(dir = VD_DATA_DIR) = fig_P_ins_added_to_relief(dir; H = 100)
 
 #####################################################################
 ### Code cell 4 (with the CE table from code cell 3): % increase in CE
@@ -164,17 +232,24 @@ function ins_gain_summary(dir, analysis, key)
         :pct_gain => minimum => :pct_lo, :pct_gain => maximum => :pct_hi)
 end
 
-function fig_sensitivity(dir = VD_DATA_DIR)
-    sens_data = map(SENS_PANELS) do pn
+# One panel per entry of `panels`, on a shared y axis. A panel's x levels are its `levels`
+# or, if nothing, the sorted numeric values of `key`; `labels` (or a function of the level
+# string, e.g. severity = 1 - low_survival) gives the tick labels, and `order` (a function
+# of the level string) can override the sort.
+function sens_panel_plots(dir, panels; ylab = "% increase in CE\nover no insurance",
+                          ylab_panels = 1:2:length(panels))
+    sens_data = map(panels) do pn
         [(s, ins_gain_summary(dir, getfield(pn, s[1]), pn.key)) for s in SENS_SERIES]
     end
     sens_ymax = 1.08 * maximum(maximum(d.pct_hi) for ser in sens_data for (_, d) in ser)
 
-    sens_plots = map(enumerate(zip(SENS_PANELS, sens_data))) do (k, (pn, ser))
-        levels = pn.levels === nothing ? sort(unique(ser[1][2].x), by = x -> parse(Float64, x)) : pn.levels
-        labels = pn.labels === nothing ? levels : pn.labels
+    map(enumerate(zip(panels, sens_data))) do (k, (pn, ser))
+        order = hasproperty(pn, :order) ? pn.order : (x -> parse(Float64, x))
+        levels = pn.levels === nothing ? sort(unique(ser[1][2].x), by = order) : pn.levels
+        labels = pn.labels === nothing ? levels :
+                 pn.labels isa Function ? pn.labels.(levels) : pn.labels
         p = plot(title = pn.title, xlab = pn.xlab,
-            ylab = isodd(k) ? "% increase in CE\nover no insurance" : "",
+            ylab = k in ylab_panels ? ylab : "",
             xticks = (1:length(levels), labels), xlims = (0.5, length(levels) + 0.5),
             ylims = (0, sens_ymax), legend = k == 1 ? :topleft : false,
             titlefontsize = 14, guidefontsize = 12, tickfontsize = 10, legendfontsize = 10,
@@ -188,7 +263,117 @@ function fig_sensitivity(dir = VD_DATA_DIR)
         end
         p
     end
-    return plot(sens_plots..., layout = (2, 2), size = (1000, 750), margin = 5Plots.mm)
+end
+
+fig_sensitivity(dir = VD_DATA_DIR) =
+    plot(sens_panel_plots(dir, SENS_PANELS)..., layout = (2, 2), size = (1000, 750), margin = 5Plots.mm)
+
+#####################################################################
+### SI: the value of insurance across the high mortality event process
+### (frequency, severity, persistence), in the style of fig_sensitivity
+#####################################################################
+# severity is reported as the fraction of the stock lost in a high mortality year,
+# 1 - low_survival (the swept parameter, stored in q)
+severity_label(q) = string(round(1 - parse(Float64, q), digits = 3))
+
+const MORT_PANELS = [
+    (title = "(a) Frequency", xlab = "Annual probability of an event",
+     ra = "mortality_prob_RA", no_ra = "mortality_prob_no_RA", key = :q,
+     levels = nothing, labels = nothing, baseline = "0.025"),
+    (title = "(b) Severity", xlab = "Fraction of stock lost in an event",
+     ra = "mortality_severity_RA", no_ra = "mortality_severity_no_RA", key = :q,
+     levels = nothing, labels = severity_label, baseline = "0.333",
+     order = q -> 1 - parse(Float64, q)),
+    (title = "(c) Persistence", xlab = "P(event continues next year)",
+     ra = "mortality_persistence_RA", no_ra = "mortality_persistence_no_RA", key = :q,
+     levels = nothing, labels = nothing, baseline = "0.5"),
+]
+
+fig_mortality_sensitivity(dir = VD_DATA_DIR) =
+    plot(sens_panel_plots(dir, MORT_PANELS; ylab_panels = 1:1)..., layout = (1, 3),
+         size = (1350, 420), margin = 5Plots.mm, left_margin = 10Plots.mm, bottom_margin = 8Plots.mm)
+
+#####################################################################
+### SI: % reduction in the bankruptcy hazard from insurance (ins_norel vs
+### noins_norel, no risk aversion) across the high mortality event process,
+### drawn as fig_hazard_reduction and laid out as fig_mortality_sensitivity
+#####################################################################
+# MORT_PANELS analysis => bankruptcy contrasts table (src/merge_bankruptcy_V2.jl)
+mort_bankruptcy_file(pn) = "bankruptcy_$(pn.no_ra)_contrasts.csv"
+
+function mort_hazard_summary(dir, pn; metric = :hazard)
+    df = CSV.read(joinpath(dir, mort_bankruptcy_file(pn)), DataFrame; types = Dict(:q => String))
+    d = df[startswith.(df.arm, "ins_norel") .& startswith.(df.reference, "noins_norel"), :]
+    order = hasproperty(pn, :order) ? pn.order : (x -> parse(Float64, x))
+    d = d[sortperm(d.q, by = order), :]
+    metric == :P25 && return hcat(DataFrame(x = d.q), DataFrame(P25_reduction(d)))
+    DataFrame(x = d.q, y = 100 .* (1 .- d.lambda_ratio),
+              # % reduction falls as the ratio rises, so the ratio's upper end gives the lower error bar
+              lo = 100 .* (d.lambda_ratio_hi .- d.lambda_ratio),
+              hi = 100 .* (d.lambda_ratio .- d.lambda_ratio_lo))
+end
+
+# metric = :hazard (% reduction in the annual hazard) or :P25 (%-point reduction in P25)
+function fig_mortality_hazard_reduction(dir = VD_DATA_DIR; metric = :hazard)
+    summs = [mort_hazard_summary(dir, pn; metric) for pn in MORT_PANELS]
+    ymin = min(0.0, 1.08 * minimum(minimum(d.y .- d.lo) for d in summs))
+    ymax = 1.08 * maximum(maximum(d.y .+ d.hi) for d in summs)
+    ylab = metric == :P25 ? P25_REDUCTION_YLAB : "% reduction in annual\nbankruptcy hazard"
+    panels = map(enumerate(zip(MORT_PANELS, summs))) do (k, (pn, d))
+        labels = pn.labels === nothing ? d.x : pn.labels isa Function ? pn.labels.(d.x) : pn.labels
+        # the baseline is named under its tick (a dashed line would cut through the bar)
+        labels = [x == pn.baseline ? "$l\n(baseline)" : l for (x, l) in zip(d.x, labels)]
+        n = nrow(d)
+        p = bar(1:n, d.y; yerr = (d.lo, d.hi), bar_width = 0.7, color = :steelblue,
+            linecolor = :black, label = "", title = pn.title, xlab = pn.xlab,
+            ylab = k == 1 ? ylab : "",
+            xticks = (1:n, labels), xlims = (0.5, n + 0.5), ylims = (ymin, ymax),
+            titlefontsize = 14, guidefontsize = 12, tickfontsize = 10, titlelocation = :left)
+        p
+    end
+    return plot(panels..., layout = (1, 3), size = (1350, 450), margin = 5Plots.mm,
+                left_margin = 10Plots.mm, bottom_margin = 12Plots.mm)
+end
+
+fig_mortality_P25_reduction(dir = VD_DATA_DIR) = fig_mortality_hazard_reduction(dir; metric = :P25)
+
+#####################################################################
+### SI: P(bankrupt within 25 yr) with and without insurance (no risk aversion)
+### across the high mortality event process, drawn as fig_bankruptcy_P25
+### (same colours) and laid out as fig_mortality_sensitivity
+#####################################################################
+mort_bankruptcy_levels_file(pn) = "bankruptcy_$(pn.no_ra).csv"
+
+const MORT_P25_GROUPS = [("ins_norel", "Insurance", :steelblue), ("noins_norel", "Nothing", :darkorange)]
+
+function fig_mortality_bankruptcy_P25(dir = VD_DATA_DIR)
+    tabs = [CSV.read(joinpath(dir, mort_bankruptcy_levels_file(pn)), DataFrame; types = Dict(:q => String))
+            for pn in MORT_PANELS]
+    ymax = 1.08 * maximum(maximum(t.P25_hi) for t in tabs)
+    w = 0.7 / length(MORT_P25_GROUPS)
+    panels = map(enumerate(zip(MORT_PANELS, tabs))) do (k, (pn, df))
+        order = hasproperty(pn, :order) ? pn.order : (x -> parse(Float64, x))
+        levels = sort(unique(df.q), by = order)
+        labels = pn.labels === nothing ? levels : pn.labels isa Function ? pn.labels.(levels) : pn.labels
+        labels = [x == pn.baseline ? "$l\n(baseline)" : l for (x, l) in zip(levels, labels)]
+        n = length(levels)
+        p = plot(title = pn.title, xlab = pn.xlab,
+            ylab = k == 1 ? "Probability of bankruptcy\nover a 25 year period" : "",
+            xticks = (1:n, labels), xlims = (0.5, n + 0.5), ylims = (0, ymax),
+            legend = k == 1 ? :topleft : false,
+            titlefontsize = 14, guidefontsize = 12, tickfontsize = 10, legendfontsize = 10,
+            titlelocation = :left)
+        for (g, (case, label, color)) in enumerate(MORT_P25_GROUPS)
+            d = df[startswith.(df.case, case * "_q"), :]
+            d = d[indexin(levels, d.q), :]
+            x = (1:n) .+ (g - (length(MORT_P25_GROUPS) + 1) / 2) * w
+            bar!(p, x, d.P25; bar_width = w, color = color, label = label,
+                 yerr = (d.P25 .- d.P25_lo, d.P25_hi .- d.P25), linecolor = :black)
+        end
+        p
+    end
+    return plot(panels..., layout = (1, 3), size = (1350, 450), margin = 5Plots.mm,
+                left_margin = 10Plots.mm, bottom_margin = 12Plots.mm)
 end
 
 #####################################################################
@@ -265,10 +450,21 @@ end
 const VALUE_DIFF_FIGURES = [
     ("main_bankruptcy_P25",    fig_bankruptcy_P25,   ["bankruptcy_variable_strike_no_RA.csv"]),
     ("main_hazard_reduction",  fig_hazard_reduction, ["bankruptcy_variable_strike_no_RA_contrasts.csv"]),
+    ("main_P25_reduction",     fig_P25_reduction,    ["bankruptcy_variable_strike_no_RA_contrasts.csv"]),
+    ("main_P25_ins_added_to_relief",  fig_P25_ins_added_to_relief,  ["bankruptcy_variable_strike_no_RA_contrasts.csv"]),
+    ("main_P100_ins_added_to_relief", fig_P100_ins_added_to_relief, ["bankruptcy_variable_strike_no_RA_contrasts.csv"]),
     ("main_ce_gain",           fig_ce_gain,
         ["value_diffs/$(a).csv" for (_, a) in CE_GAIN_PANELS]),
     ("main_sensitivity",       fig_sensitivity,
         ["value_diffs/$(getfield(pn, s)).csv" for pn in SENS_PANELS for s in (:ra, :no_ra)]),
+    ("si_mortality_sensitivity", fig_mortality_sensitivity,
+        ["value_diffs/$(getfield(pn, s)).csv" for pn in MORT_PANELS for s in (:ra, :no_ra)]),
+    ("si_mortality_hazard_reduction", fig_mortality_hazard_reduction,
+        [mort_bankruptcy_file(pn) for pn in MORT_PANELS]),
+    ("si_mortality_P25_reduction", fig_mortality_P25_reduction,
+        [mort_bankruptcy_file(pn) for pn in MORT_PANELS]),
+    ("si_mortality_bankruptcy_P25", fig_mortality_bankruptcy_P25,
+        [mort_bankruptcy_levels_file(pn) for pn in MORT_PANELS]),
     ("main_index_f1",          fig_index_f1,
         ["value_diffs/index_RA.csv", "value_diffs/index_no_RA.csv", "bankruptcy_index_no_RA_contrasts.csv"]),
 ]

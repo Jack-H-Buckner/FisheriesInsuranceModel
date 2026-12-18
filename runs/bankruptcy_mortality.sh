@@ -2,7 +2,8 @@
 # Bankruptcy rates, insured vs uninsured (no relief), across the high mortality event sweeps without
 # risk aversion: frequency (mortality_prob_no_RA, runs/mortality_prob.sh), severity
 # (mortality_severity_no_RA, runs/mortality_severity.sh) and persistence (mortality_persistence_no_RA,
-# runs/mortality_persistence.sh). Those solves must have finished: this only simulates the saved
+# runs/mortality_persistence.sh); also the fixed cost sweep (fixed_cost_no_RA, runs/fixed_cost.sh), which
+# is not in the default ANALYSES: use runs/bankruptcy_fixed_cost.sh. Those solves must have finished: this only simulates the saved
 # policies. Per analysis: sweep values x 2 cases x CHUNKS jobs on the CQLS HPC; each job simulates
 # trajectory ids start..start+CHUNK-1 of one arm (src/run_bankruptcy.jl --design=<value>). Within one
 # sweep value trajectory i has the same stock and mortality path in both arms, so they are paired by
@@ -42,6 +43,7 @@ values_for() {
     mortality_prob_no_RA)        echo "0.01 0.025 0.05 0.075 0.1" ;;  # runs/mortality_prob.sh
     mortality_severity_no_RA)    echo "0.2 0.333 0.5" ;;              # runs/mortality_severity.sh
     mortality_persistence_no_RA) echo "0.25 0.5 0.75" ;;              # runs/mortality_persistence.sh
+    fixed_cost_no_RA)            echo "0.1 0.25 0.4" ;;               # runs/fixed_cost.sh (runs/bankruptcy_fixed_cost.sh)
     *) echo "unknown analysis '$1'" >&2; return 1 ;;
   esac
 }

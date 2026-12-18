@@ -1,0 +1,16 @@
+analysis,lh,q,arm,reference,headroom,savings,CE_arm,CE_ref,pct_gain,frac_out_of_grid,pending_relief_share,pR,gamma,delta,T,burnin,seed
+mortality_severity_RA,RA_intermidiate,0.2,ins_norel,noins_norel,0.25,-1.75,0.764805,0.726882,5.21724,0.0285,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.2,ins_norel,noins_norel,0.5,-1.5,0.800008,0.7618,5.01552,0.0285,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.2,ins_norel,noins_norel,1,-1,0.849202,0.815138,4.17895,0.0285,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.2,ins_norel,noins_norel,2,0,0.929379,0.902077,3.02664,0.0285,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.2,ins_norel,noins_norel,3.5,1.5,1.03265,1.00817,2.42746,0.0285,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.333,ins_norel,noins_norel,0.25,-1.75,0.777563,0.75252,3.32792,0.009,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.333,ins_norel,noins_norel,0.5,-1.5,0.811451,0.785746,3.27141,0.009,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.333,ins_norel,noins_norel,1,-1,0.859675,0.836424,2.77983,0.009,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.333,ins_norel,noins_norel,2,0,0.93931,0.920921,1.99674,0.009,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.333,ins_norel,noins_norel,3.5,1.5,1.04233,1.02584,1.60749,0.009,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.5,ins_norel,noins_norel,0.25,-1.75,0.794837,0.782519,1.57417,0,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.5,ins_norel,noins_norel,0.5,-1.5,0.827586,0.814716,1.57971,0,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.5,ins_norel,noins_norel,1,-1,0.874709,0.863046,1.35143,0,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.5,ins_norel,noins_norel,2,0,0.953819,0.944932,0.940566,0,0.0507588,0.263158,1.001,0.93,2500,500,123
+mortality_severity_RA,RA_intermidiate,0.5,ins_norel,noins_norel,3.5,1.5,1.05663,1.04884,0.743452,0,0.0507588,0.263158,1.001,0.93,2500,500,123

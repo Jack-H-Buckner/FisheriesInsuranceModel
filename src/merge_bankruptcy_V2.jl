@@ -29,7 +29,7 @@
 ### Contrasts, per life history: insurance - neither, relief - neither,
 ### insurance - relief, insurance + relief - neither, insurance + relief -
 ### relief (the value of insurance when relief is also available), as
-### differences in P_H and ratios of lambda. For an
+### differences in P_H, ratios of P_H (P<H>_ratio) and ratios of lambda. For an
 ### index analysis: each contract design (ins_norel_q<pr>_<re>) - the
 ### uninsured baseline (noins_norel_q1.0_1.0).
 ### Sweep analyses (mortality_prob_no_RA, mortality_severity_no_RA,
@@ -216,6 +216,13 @@ function lh_tables(lh, cases, ids, A, meta, B, boot_seed; sfx = "")
         for (j, H) in enumerate(Hs)
             lo, hi = qci(bP[a][:, j] .- bP[b][:, j])
             append!(row, ["P$(H)_diff" => point[a].P[j] - point[b].P[j], "P$(H)_diff_lo" => lo, "P$(H)_diff_hi" => hi])
+        end
+        # P_H ratio (arm / reference; 1 - ratio is the proportional reduction), interval on
+        # the log scale as for lambda; resamples with no reference bankruptcies are dropped
+        for (j, H) in enumerate(Hs)
+            rlo, rhi = qci(log.(bP[a][:, j] ./ bP[b][:, j]))
+            append!(row, ["P$(H)_ratio" => point[a].P[j] / point[b].P[j],
+                          "P$(H)_ratio_lo" => exp(rlo), "P$(H)_ratio_hi" => exp(rhi)])
         end
         # discordant pairs: how often one arm fails within T and the other does not
         append!(row, ["only_arm_bankrupt" => count(A[a].event .& .!A[b].event),

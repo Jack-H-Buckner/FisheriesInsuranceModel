@@ -11,15 +11,23 @@
 ###   main_life_history_composite_heatmap    figures/scenario_comparison.jl life_history_composite
 ###   main_bankruptcy_P25                    value_differences.ipynb code cell 1
 ###   main_hazard_reduction                  value_differences.ipynb code cell 2 (bugs fixed)
+###   main_P25_reduction                     as main_hazard_reduction, % reduction in P25 (insurance vs nothing)
+###   main_P25_ins_added_to_relief           %-point reduction in P25 from adding insurance to relief
+###   main_P100_ins_added_to_relief          the same within 100 yr
 ###   main_ce_gain                           value_differences.ipynb code cell 4
 ###   main_sensitivity                       value_differences.ipynb code cell 5
 ###   main_index_f1                          value_differences.ipynb code cell 6
 ###   main_life_history_composite_all_heatmap  the two composites stacked (4 rows), life_history_composite_all
 ###   si_life_history_no_RA_simulation       figures/scenario_comparison.jl life_history_no_RA (bankruptcy only)
 ###   si_borrowing_rate_RA_simulation_savings  figures/scenario_comparison.jl borrowing_rate_RA (with savings row)
+###   si_borrowing_rate_composite_heatmap    figures/scenario_comparison.jl borrowing_rate_composite (kb in the columns)
 ###   si_life_history_RA_rel_simulation      figures/scenario_comparison.jl life_history_RA_rel (with relief)
 ###   si_life_history_no_RA_rel_simulation   figures/scenario_comparison.jl life_history_no_RA_rel (with relief, bankruptcy only)
 ###   si_life_history_composite_rel_heatmap  figures/scenario_comparison.jl life_history_composite_rel
+###   si_mortality_sensitivity               value_differences.ipynb, mortality frequency/severity/persistence
+###   si_mortality_hazard_reduction          the same sweeps, % reduction in bankruptcy hazard
+###   si_mortality_P25_reduction             the same sweeps, %-point reduction in P25
+###   si_mortality_bankruptcy_P25            the same sweeps, P(bankrupt within 25 yr) with and without insurance
 ###
 ### Data (manuscript/data/, tracked in git; everything the figures read):
 ###   panels/*_{actions,trajectory}.csv      heatmap grids and simulated trajectories
@@ -54,10 +62,11 @@ const SCRIPT_FIGURES = [
         [("life_history_RA_simulation",     "main_life_history_RA_simulation",     600),
          ("life_history_no_RA_simulation",  "si_life_history_no_RA_simulation",    600),
          ("life_history_composite_heatmap", "main_life_history_composite_heatmap", 600)]),
-    # borrowing (interest) rate kb = 0.04, 0.08, 0.1, intermediate life history, risk averse;
-    # the simulation with the savings row
-    ("figures/scenario_comparison.jl", ["--simulation-only", "borrowing_rate_RA"],
-        [("borrowing_rate_RA_simulation_savings", "si_borrowing_rate_RA_simulation_savings", 600)]),
+    # borrowing (interest) rate kb = 0.04, 0.08, 0.1, intermediate life history: the risk averse
+    # simulation with the savings row, and the coverage heatmaps (risk averse and risk neutral)
+    ("figures/scenario_comparison.jl", ["borrowing_rate_RA", "borrowing_rate_composite"],
+        [("borrowing_rate_RA_simulation_savings", "si_borrowing_rate_RA_simulation_savings", 600),
+         ("borrowing_rate_composite_heatmap",     "si_borrowing_rate_composite_heatmap",     600)]),
     # with disaster relief (insurance + relief solves): simulations for the risk averse and
     # bankruptcy-only cases, which share their panels with the relief composite
     ("figures/scenario_comparison.jl", ["life_history_RA_rel", "life_history_no_RA_rel", "life_history_composite_rel"],
