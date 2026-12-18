@@ -20,6 +20,10 @@ kb = 0.08 # inflation adjusted borowing rate
 y0_RA = -s̄*kb+0.001 # fixed cost / alterantive income 
 y0_no_RA = -0.25 # fixed cost / alterantive income 
 cf = 1e-6 # fixed insuance costs here to prevent div by zero
+# Override of the insurer's fixed participation cost K (parameters/V2/insurer_capital_model.jl).
+# nothing -> the baseline there. Reset here on every parameter load, so an analysis that sets it
+# (insurer_K_RA.jl, insurer_K_no_RA.jl) cannot leak into a later one in the same session.
+K_insurer = nothing
 cv = 0.0 # variable insurance costs,
 κ_bankrupt_no_RA = 0.01 # consumption when bankrupt
 κ_bankrupt_RA = 0.01 # consumption when bankrupt

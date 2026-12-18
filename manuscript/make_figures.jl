@@ -7,6 +7,7 @@
 ### Output: manuscript/figures/<name>.{pdf,png}  (PNG at 600 dpi; 300 for the loading figure)
 ###
 ###   main_loading_by_stock                  figures/loading_by_stock.jl (variable strike)
+###   si_loading_by_stock_K                  figures/loading_by_stock_K.jl (insurer fixed cost K, intermediate)
 ###   main_life_history_RA_simulation        figures/scenario_comparison.jl life_history_RA
 ###   main_life_history_composite_heatmap    figures/scenario_comparison.jl life_history_composite
 ###   main_bankruptcy_P25                    value_differences.ipynb code cell 1
@@ -56,6 +57,9 @@ isdefined(Main, :savefig_dpi) || include(joinpath(ROOT, "index_model/analysis/pn
 const SCRIPT_FIGURES = [
     ("figures/loading_by_stock.jl", ["variable"],
         [("loading_by_stock_variable_strike", "main_loading_by_stock", 300)]),
+    # loading by stock for the insurer fixed cost K of runs/insurer_K.sh (intermediate life history)
+    ("figures/loading_by_stock_K.jl", String[],
+        [("loading_by_stock_K", "si_loading_by_stock_K", 300)]),
     # life_history_no_RA (the bankruptcy-only, linear utility solves) shares its panels
     # with the composite, so they are computed once
     ("figures/scenario_comparison.jl", ["life_history_RA", "life_history_no_RA", "life_history_composite"],
@@ -105,6 +109,7 @@ end
 if !MAKE_DATA
     needed = unique([joinpath(DATA, f) for (_, _, inputs) in VALUE_DIFF_FIGURES for f in inputs])
     push!(needed, joinpath(DATA, "loading_by_stock_variable_strike.csv"))
+    push!(needed, joinpath(DATA, "loading_by_stock_K.csv"))
     missing_files = filter(!isfile, needed)
     isempty(missing_files) || error("missing input data (run with --data first):\n  " *
                                     join(relpath.(missing_files, ROOT), "\n  "))

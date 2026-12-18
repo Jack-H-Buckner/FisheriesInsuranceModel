@@ -217,6 +217,9 @@ function load_parameters(c)
     global analysis = c.analysis
     global analysis_args = c.analysis_args
     include(joinpath(ROOT, "parameters/V2/$(c.life_history).jl")) # defines p and strike_type in Main
+    # rebuild insurer_pars for this panel: an analysis may override K (K_insurer, universal_params.jl);
+    # rebuild_model reads the global insurer_pars
+    include(joinpath(ROOT, "parameters/V2/insurer_capital_model.jl"))
     p = with_params(Main.p, insurer_pars)
     if c.relief
         include(joinpath(ROOT, "parameters/V2/disaster_relief.jl")) # defines pR in Main

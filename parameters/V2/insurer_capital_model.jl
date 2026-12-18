@@ -14,7 +14,11 @@ CV     = 0.5      # coefficient of variation of each line's loss
 τ = 0.06          # cost of holding surplus capital (SST market value margin)
 
 # Market structure
-K = 0.0125       # fixed participation cost per insurer
+K_baseline = 0.0125  # fixed participation cost per insurer
+# An analysis may override K through K_insurer (universal_params.jl, default nothing): this file
+# is included after the parameter files (run_scenario.jl, run_bankruptcy.jl), so the override
+# is in place when insurer_pars is built.
+K = (@isdefined(K_insurer) && K_insurer !== nothing) ? Float64(K_insurer) : K_baseline
 
 # Variable insurance costs (e.g. taxes, commissions), per unit of exposure.
 # setting these to 5% 
